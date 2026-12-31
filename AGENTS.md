@@ -1,6 +1,6 @@
 # Review tiers
 
-A path's review tier comes from the nearest `.deep` or `.vibe` marker in its directory or above it. Each marker is a symlink to its tier's doc: `docs/DEEP_DATABASE_STYLE.md` or `docs/VIBE_DATABASE_STYLE.md`. From highest to lowest, the tiers are Deep, Core and Vibe.
+A path's review tier comes from the nearest `.deep` or `.vibe` marker in its directory or above it. Each marker is a symlink to its tier's doc: `docs/contribute/DEEP_DATABASE_STYLE.md` or `docs/contribute/VIBE_DATABASE_STYLE.md`. From highest to lowest, the tiers are Deep, Core and Vibe.
 
 - `.deep`: Deep. The deep core (datastore and indexes, commitlog, snapshots, durability) and the crates it builds on. This code follows the style doc or is moving toward it. Read the doc in full before your first edit here, and follow it.
 - No marker: Core. A person reviews every line as well as the AI reviewer, so keep diffs small and focused.
