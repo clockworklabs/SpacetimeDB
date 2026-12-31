@@ -74,6 +74,24 @@ fn cli_list_without_login_uses_server_issued_identity_on_eof() {
     assert_list_creates_server_issued_identity(&[]);
 }
 
+/// A login that stops working must not be replaced by a new identity in a script, which
+/// would then own the databases it publishes.
+#[test]
+fn cli_list_with_unusable_login_fails_on_eof() {
+    let test = Smoketest::builder()
+        .precompiled_module("noop")
+        .autopublish(false)
+        .build();
+    // {"iss":"https://auth.spacetimedb.com","sub":"user"}: a login from an older CLI.
+    let legacy_token = "e30.eyJpc3MiOiJodHRwczovL2F1dGguc3BhY2V0aW1lZGIuY29tIiwic3ViIjoidXNlciJ9.c2ln";
+    fs::write(&test.config_path, format!("spacetimedb_token = \"{legacy_token}\"\n")).unwrap();
+
+    let output = test.spacetime_cmd(&["list", "--server", &test.server_url]);
+
+    assert!(!output.status.success(), "{}", output_stdout(&output));
+    assert!(read_config(&test).get("spacetimedb_token").is_none());
+}
+
 fn assert_list_creates_server_issued_identity(extra_args: &[&str]) {
     require_server_issued_login!();
     let test = Smoketest::builder()
@@ -276,8 +294,9 @@ fn try_until_timeout<F: FnMut() -> Option<R>, R>(timeout: Duration, mut f: F) ->
     }
 }
 
-/// Test that `spacetime login --token <token>` exits immediately after saving
-/// the token, without falling through to the interactive web login flow.
+/// Test that `spacetime login --token <token>` exits immediately, without falling
+/// through to the interactive web login flow: it saves a JWT from a server other
+/// than spacetimedb.com, and rejects a value that is neither that nor a refresh token.
 ///
 /// Without the fix in PR #4579, the command would fall through to the web
 /// login flow, which hangs waiting for a browser callback.
@@ -289,33 +308,51 @@ fn cli_login_with_token() {
     let test = Smoketest::builder().autopublish(false).build();
     let cli_path = spacetimedb_guard::ensure_binaries_built();
 
-    let mut child = Command::new(&cli_path)
-        .arg("--config-path")
-        .arg(&test.config_path)
-        .args(["login", "--token", "test-dummy-token", "--no-browser"])
-        .env_remove("BROWSER")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("Failed to spawn spacetime login");
+    let login = |token: &str| {
+        let mut child = Command::new(&cli_path)
+            .arg("--config-path")
+            .arg(&test.config_path)
+            .args(["login", "--token", token, "--no-browser"])
+            .env_remove("BROWSER")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("Failed to spawn spacetime login");
 
-    // Run with timeout in case something goes wrong and it tries to open the browser for login.
-    let timeout = Duration::from_secs(5);
-    let Some(status) = try_until_timeout(timeout, || child.try_wait().expect("Failed to poll child")) else {
-        child.kill().ok();
-        panic!(
-            "spacetime login --token hung for >{timeout:?} — \
-            likely fell through to web login flow"
-        );
+        // Run with timeout in case something goes wrong and it tries to open the browser for login.
+        let timeout = Duration::from_secs(5);
+        let Some(status) = try_until_timeout(timeout, || child.try_wait().expect("Failed to poll child")) else {
+            child.kill().ok();
+            panic!(
+                "spacetime login --token hung for >{timeout:?} — \
+                likely fell through to web login flow"
+            );
+        };
+        let mut output = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut output).unwrap();
+        child.stderr.take().unwrap().read_to_string(&mut output).unwrap();
+        (status, output)
     };
-    let mut stdout = String::new();
-    child.stdout.take().unwrap().read_to_string(&mut stdout).unwrap();
+
+    // {"iss":"localhost","sub":"smoketest"}, unsigned: the CLI does not check signatures.
+    let server_token = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJsb2NhbGhvc3QiLCJzdWIiOiJzbW9rZXRlc3QifQ.c2ln";
+    let (status, output) = login(server_token);
     assert!(
         status.success(),
-        "spacetime login --token failed (exit {status}):\n{stdout}"
+        "spacetime login --token failed (exit {status}):\n{output}"
     );
     assert!(
-        stdout.contains("Token saved."),
-        "Expected 'Token saved.' in output, got: {stdout}"
+        output.contains("Token saved."),
+        "Expected 'Token saved.' in output, got: {output}"
+    );
+
+    let (status, output) = login("test-dummy-token");
+    assert!(
+        !status.success(),
+        "spacetime login --token accepted a dummy token:\n{output}"
+    );
+    assert!(
+        output.contains("This is not a refresh token"),
+        "Expected a refresh token error, got: {output}"
     );
 }

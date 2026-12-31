@@ -4,7 +4,8 @@
 //!
 //! They are kept in `credentials.toml`, next to `cli.toml`, readable only by the user.
 //! With `--config-path staging.toml`, they are kept in `staging.credentials.toml`.
-//! `spacetime login` does not write this file yet: it stores its token in `cli.toml`.
+//! Tokens issued directly by a SpacetimeDB server (`spacetime login --server-issued-login`)
+//! stay in `cli.toml`.
 
 use std::fs::File;
 use std::io::Write as _;
@@ -21,12 +22,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::Config;
 
+pub const REFRESH_TOKEN_PREFIX: &str = "stdb_rt_";
+const RANDOM_LENGTH: usize = 43;
+const CHECKSUM_LENGTH: usize = 6;
+
+/// Issuer of the tokens spacetimedb.com signs. A token with this issuer stored in
+/// `cli.toml` comes from a login made before refresh tokens.
+pub const SPACETIMEDB_COM_ISSUER: &str = "https://auth.spacetimedb.com";
+
 /// An access token is refreshed when it expires within this margin, to allow for
 /// clock skew and the time a request takes.
 const EXPIRY_MARGIN: Duration = Duration::from_secs(60);
 
 /// Where to obtain a refresh token for CI.
 pub const CLI_TOKENS_URL: &str = "https://spacetimedb.com/settings/cli-tokens";
+
+/// How to use the CLI in CI.
+const CI_DOCS_URL: &str = "https://spacetimedb.com/docs/how-to/deploy/maincloud#publishing-from-ci";
 
 /// Commands warn that the login will expire during its last days.
 const EXPIRY_WARNING_DAYS: i64 = 14;
@@ -225,6 +237,61 @@ impl Config {
     }
 }
 
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum RefreshTokenFormatError {
+    #[error(
+        "This is not a refresh token: refresh tokens start with `{REFRESH_TOKEN_PREFIX}`. \
+         Tokens from older versions of the CLI are no longer accepted. \
+         Create a token at {CLI_TOKENS_URL}, or run `spacetime login`. For CI, see {CI_DOCS_URL}"
+    )]
+    NotARefreshToken,
+    #[error("This refresh token is mistyped or truncated. Copy it again.")]
+    BadChecksum,
+}
+
+/// Checks the prefix, length and checksum of a refresh token, without contacting the website.
+pub fn check_refresh_token_format(token: &str) -> Result<(), RefreshTokenFormatError> {
+    let rest = token
+        .strip_prefix(REFRESH_TOKEN_PREFIX)
+        .ok_or(RefreshTokenFormatError::NotARefreshToken)?;
+    if rest.len() != RANDOM_LENGTH + CHECKSUM_LENGTH || !rest.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(RefreshTokenFormatError::BadChecksum);
+    }
+    let (body, checksum) = token.split_at(token.len() - CHECKSUM_LENGTH);
+    if base62(crc32(body.as_bytes()), CHECKSUM_LENGTH) != checksum {
+        return Err(RefreshTokenFormatError::BadChecksum);
+    }
+    Ok(())
+}
+
+/// CRC-32 (IEEE), as used by the website. Not CRC-32C.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffffu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                0xedb8_8320 ^ (crc >> 1)
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn base62(mut value: u32, width: usize) -> String {
+    const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    let mut digits = Vec::new();
+    while value > 0 {
+        digits.push(DIGITS[(value % 62) as usize]);
+        value /= 62;
+    }
+    digits.resize(digits.len().max(width), b'0');
+    digits.reverse();
+    String::from_utf8(digits).unwrap()
+}
+
 /// The claims of a JWT, decoded without checking its signature.
 pub fn decode_claims(token: &str) -> anyhow::Result<serde_json::Value> {
     let mut parts = token.split('.');
@@ -343,6 +410,17 @@ async fn request_access_token(auth_host: &str, refresh_token: &str) -> Result<Ac
     Err(unavailable(anyhow::anyhow!("{status}: {text}")))
 }
 
+/// Revokes a refresh token. The website succeeds whether or not it was already revoked.
+pub async fn revoke_refresh_token(auth_host: &str, refresh_token: &str) -> anyhow::Result<()> {
+    http_client(Duration::from_secs(5))
+        .post(Url::parse(auth_host)?.join("api/auth/cli/revoke")?)
+        .json(&serde_json::json!({ "refresh_token": refresh_token }))
+        .send()
+        .await?
+        .error_for_status()?;
+    Ok(())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum AccessTokenError {
     /// The refresh token was rejected, now or by an earlier command.
@@ -442,10 +520,61 @@ async fn refresh(file: &CredentialsFile, credentials: &Credentials) -> Result<St
     }
 }
 
+/// Logs in with a refresh token: checks its format, exchanges it for an access token,
+/// so an invalid token fails now rather than on the next command, and returns the
+/// credentials to save.
+pub async fn credentials_from_refresh_token(auth_host: &str, refresh_token: &str) -> anyhow::Result<Credentials> {
+    check_refresh_token_format(refresh_token)?;
+    let response = request_access_token(auth_host, refresh_token)
+        .await
+        .map_err(|e| match e {
+            RefreshError::InvalidToken => anyhow::anyhow!(
+                "This refresh token is unknown, revoked or expired. Create a new one at {CLI_TOKENS_URL}."
+            ),
+            e => e.into(),
+        })?;
+    Ok(Credentials {
+        auth_host: auth_host.to_owned(),
+        refresh_token: refresh_token.to_owned(),
+        refresh_token_expires_at: response.refresh_token_expires_at,
+        login_method: LoginMethod::Token,
+        access_token: Some(response.access_token),
+    })
+}
+
+/// Whether `cli.toml` holds a spacetimedb.com login from a CLI that predates refresh
+/// tokens. Server-issued tokens are not legacy: they cannot be recovered and are kept.
+pub fn is_legacy_login(config: &Config) -> bool {
+    config.web_session_token().is_some() || config.spacetimedb_token().is_some_and(|t| is_spacetimedb_com_token(t))
+}
+
+/// Whether a JWT was issued by spacetimedb.com.
+pub fn is_spacetimedb_com_token(token: &str) -> bool {
+    decode_claims(token).is_ok_and(|claims| claims["iss"].as_str() == Some(SPACETIMEDB_COM_ISSUER))
+}
+
+/// The machine's hostname, sent with a login so the token can be told apart from others.
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| {
+            std::process::Command::new("hostname")
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+                .and_then(|output| String::from_utf8(output.stdout).ok())
+        })
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "unknown host".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // Also in the website's tests (app/.server/cli-tokens/secret.test.ts), so both
+    // sides agree on the format.
     const TEST_VECTOR: &str = "stdb_rt_0123456789abcdefghijABCDEFGHIJ0123456789abc2rH3eg";
 
     fn jwt(claims: serde_json::Value) -> String {
@@ -455,6 +584,30 @@ mod tests {
             encode(&serde_json::json!({"alg": "RS256"})),
             encode(&claims)
         )
+    }
+
+    #[test]
+    fn refresh_token_format() {
+        assert_eq!(check_refresh_token_format(TEST_VECTOR), Ok(()));
+        assert_eq!(
+            check_refresh_token_format(&TEST_VECTOR.replace("0123", "1023")),
+            Err(RefreshTokenFormatError::BadChecksum)
+        );
+        assert_eq!(
+            check_refresh_token_format(&TEST_VECTOR[..TEST_VECTOR.len() - 1]),
+            Err(RefreshTokenFormatError::BadChecksum)
+        );
+        assert_eq!(
+            check_refresh_token_format("eyJhbGciOiJSUzI1NiJ9.e30.sig"),
+            Err(RefreshTokenFormatError::NotARefreshToken)
+        );
+    }
+
+    #[test]
+    fn crc32_is_ieee() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+        assert_eq!(base62(0, 6), "000000");
+        assert_eq!(base62(61, 2), "0z");
     }
 
     #[test]
@@ -605,7 +758,7 @@ mod tests {
     #[test]
     fn decodes_base64url_claims() {
         // These claims encode with `-` and `_`, which standard base64 rejects.
-        let token = jwt(serde_json::json!({"sub": "~~~???>>>", "iss": "https://auth.spacetimedb.com"}));
+        let token = jwt(serde_json::json!({"sub": "~~~???>>>", "iss": SPACETIMEDB_COM_ISSUER}));
         assert_eq!(decode_claims(&token).unwrap()["sub"], "~~~???>>>");
     }
 }
