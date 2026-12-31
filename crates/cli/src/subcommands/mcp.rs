@@ -66,8 +66,8 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
 
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
-    // A rejected login is deleted, so remember that there was one: without it, later
-    // requests would silently be sent without a token.
+    // If the user logs out while this runs, later requests must not silently be sent
+    // without a token.
     let mut had_login = false;
     while let Some(line) = lines.next_line().await? {
         if line.trim().is_empty() {

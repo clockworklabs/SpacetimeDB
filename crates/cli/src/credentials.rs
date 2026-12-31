@@ -6,6 +6,7 @@
 //! With `--config-path staging.toml`, they are kept in `staging.credentials.toml`.
 //! `spacetime login` does not write this file yet: it stores its token in `cli.toml`.
 
+use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +54,26 @@ pub struct Credentials {
     pub access_token: Option<String>,
 }
 
+/// Left in the credentials file when a login stops working.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ExpiredLogin {
+    login_expired: bool,
+}
+
+/// The contents of the [`CredentialsFile`].
+#[derive(Debug, PartialEq, Eq)]
+pub enum StoredLogin {
+    None,
+    Credentials(Credentials),
+    /// There was a login, but it stopped working. Kept until the next `login` or `logout`,
+    /// so that no command takes the user for logged out and creates a server-issued
+    /// identity, which would then own the databases it publishes.
+    Expired,
+    /// Not written by the CLI.
+    Unrecognized,
+}
+
 /// The file that holds the [`Credentials`]. See [`Config::credentials_file`].
 #[derive(Debug, Clone)]
 pub struct CredentialsFile(PathBuf);
@@ -66,47 +87,55 @@ impl CredentialsFile {
         &self.0
     }
 
-    /// The stored credentials, or `None` if there are none. A file that cannot be
-    /// parsed is reported and treated as no credentials.
-    pub fn load(&self) -> anyhow::Result<Option<Credentials>> {
-        let contents = match std::fs::read_to_string(&self.0) {
+    pub fn read(&self) -> anyhow::Result<StoredLogin> {
+        let contents = match std::fs::read(&self.0) {
             Ok(contents) => contents,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(StoredLogin::None),
             Err(e) => return Err(e).with_context(|| format!("could not read {}", self.0.display())),
         };
-        match toml::from_str(&contents) {
-            Ok(credentials) => Ok(Some(credentials)),
-            // The error quotes the invalid line, which may hold a token.
-            Err(_) => {
+        let contents = String::from_utf8(contents).unwrap_or_default();
+        Ok(if let Ok(credentials) = toml::from_str(&contents) {
+            StoredLogin::Credentials(credentials)
+        } else if let Ok(ExpiredLogin { login_expired: true }) = toml::from_str(&contents) {
+            StoredLogin::Expired
+        } else {
+            StoredLogin::Unrecognized
+        })
+    }
+
+    /// The stored credentials, or `None` if there are none that work. An unrecognized
+    /// file is reported and treated as no credentials.
+    pub fn load(&self) -> anyhow::Result<Option<Credentials>> {
+        match self.load_unexpired() {
+            Err(AccessTokenError::Other(e)) => Err(e),
+            result => Ok(result.unwrap_or_default()),
+        }
+    }
+
+    /// Like [`Self::load`], but fails if there was a login that stopped working.
+    fn load_unexpired(&self) -> Result<Option<Credentials>, AccessTokenError> {
+        match self.read()? {
+            StoredLogin::Credentials(credentials) => Ok(Some(credentials)),
+            StoredLogin::None => Ok(None),
+            StoredLogin::Expired => Err(AccessTokenError::LoginExpired),
+            StoredLogin::Unrecognized => {
                 eprintln!("Ignoring invalid credentials file {}.", self.0.display());
                 Ok(None)
             }
         }
     }
 
-    /// Writes to a temporary file that is then renamed over the credentials file,
-    /// so an interrupted write never loses the refresh token.
     pub fn save(&self, credentials: &Credentials) -> anyhow::Result<()> {
-        let contents = toml::to_string(credentials)?;
-        let dir = self.0.parent().context("credentials file has no parent directory")?;
-        std::fs::create_dir_all(dir)?;
-        let mut temp = tempfile::Builder::new()
-            .prefix(".credentials")
-            .tempfile_in(dir)
-            .with_context(|| format!("could not write to {}", dir.display()))?;
-        // `tempfile` creates the file readable and writable by the user only.
-        temp.write_all(contents.as_bytes())?;
-        temp.as_file().sync_all()?;
-        temp.persist(&self.0)
-            .with_context(|| format!("could not write {}", self.0.display()))?;
-        Ok(())
+        let _lock = self.lock()?;
+        self.write(credentials)
     }
 
     pub fn delete(&self) -> anyhow::Result<()> {
-        // Deleting a missing file fails on a read-only filesystem.
+        // Locking and deleting a missing file fail on a read-only filesystem.
         if !self.0.exists() {
             return Ok(());
         }
+        let _lock = self.lock()?;
         match std::fs::remove_file(&self.0) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 Err(e).with_context(|| format!("could not delete {}", self.0.display()))
@@ -119,22 +148,65 @@ impl CredentialsFile {
     /// was refreshed with `refresh_token`: a refresh that started before a `login`
     /// or `logout` in another process must not restore the old refresh token.
     fn store_access_token(&self, refresh_token: &str, response: &AccessTokenResponse) -> anyhow::Result<()> {
-        match self.load()? {
-            Some(mut credentials) if credentials.refresh_token == refresh_token => {
+        let _lock = self.lock()?;
+        match self.read()? {
+            StoredLogin::Credentials(mut credentials) if credentials.refresh_token == refresh_token => {
                 credentials.access_token = Some(response.access_token.clone());
                 credentials.refresh_token_expires_at = response.refresh_token_expires_at;
-                self.save(&credentials)
+                self.write(&credentials)
             }
             _ => Ok(()),
         }
     }
 
-    /// Deletes the credentials if they still hold `refresh_token`.
-    fn delete_if_unchanged(&self, refresh_token: &str) -> anyhow::Result<()> {
-        match self.load()? {
-            Some(credentials) if credentials.refresh_token == refresh_token => self.delete(),
+    /// Replaces the credentials with [`StoredLogin::Expired`] if they still hold `refresh_token`.
+    fn expire(&self, refresh_token: &str) -> anyhow::Result<()> {
+        let _lock = self.lock()?;
+        match self.read()? {
+            StoredLogin::Credentials(credentials) if credentials.refresh_token == refresh_token => {
+                self.write(&ExpiredLogin { login_expired: true })
+            }
             _ => Ok(()),
         }
+    }
+
+    /// Held while changing the file, so that processes do not undo each other's changes.
+    /// Never held during a request.
+    ///
+    /// This locks another file, since [`Self::write`] replaces the credentials file.
+    fn lock(&self) -> anyhow::Result<File> {
+        let mut path = self.0.clone().into_os_string();
+        path.push(".lock");
+        let path = PathBuf::from(path);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .with_context(|| format!("could not open {}", path.display()))?;
+        // Some network filesystems do not support locks. Logging in must still work there.
+        let _ = file.lock();
+        Ok(file)
+    }
+
+    /// Writes to a temporary file that is then renamed over the credentials file,
+    /// so an interrupted write never loses the refresh token.
+    fn write(&self, contents: &impl Serialize) -> anyhow::Result<()> {
+        let contents = toml::to_string(contents)?;
+        let dir = self.0.parent().context("credentials file has no parent directory")?;
+        let mut temp = tempfile::Builder::new()
+            .prefix(".credentials")
+            .tempfile_in(dir)
+            .with_context(|| format!("could not write to {}", dir.display()))?;
+        // `tempfile` creates the file readable and writable by the user only.
+        temp.write_all(contents.as_bytes())?;
+        temp.as_file().sync_all()?;
+        temp.persist(&self.0)
+            .with_context(|| format!("could not write {}", self.0.display()))?;
+        Ok(())
     }
 }
 
@@ -144,12 +216,12 @@ impl Config {
     pub fn credentials_file(&self) -> CredentialsFile {
         let config_path = self.home_path();
         let name = config_path.file_name().unwrap_or_default().to_string_lossy();
-        CredentialsFile::new(
-            config_path.with_file_name(match name.strip_suffix(".toml").unwrap_or(&name) {
-                "cli" => "credentials.toml".to_owned(),
-                stem => format!("{stem}.credentials.toml"),
-            }),
-        )
+        CredentialsFile::new(config_path.with_file_name(match name.strip_suffix(".toml") {
+            Some("cli") => "credentials.toml".to_owned(),
+            Some(stem) => format!("{stem}.credentials.toml"),
+            // Not `.toml`, so that `staging` and `staging.toml` differ.
+            None => format!("{name}.credentials"),
+        }))
     }
 }
 
@@ -273,7 +345,7 @@ async fn request_access_token(auth_host: &str, refresh_token: &str) -> Result<Ac
 
 #[derive(Debug, thiserror::Error)]
 pub enum AccessTokenError {
-    /// The refresh token was rejected; the credentials have been deleted.
+    /// The refresh token was rejected, now or by an earlier command.
     #[error("Your login has expired or was revoked. Run `spacetime login` to log in again.")]
     LoginExpired,
     #[error("You logged in with another account since this command started. Run it again.")]
@@ -287,7 +359,7 @@ pub enum AccessTokenError {
 /// A valid access token from the stored credentials, refreshed if needed.
 /// `Ok(None)` if there are no credentials. Commands use [`crate::util::get_auth_header`].
 pub(crate) async fn access_token(file: &CredentialsFile) -> Result<Option<String>, AccessTokenError> {
-    let Some(credentials) = file.load()? else {
+    let Some(credentials) = file.load_unexpired()? else {
         return Ok(None);
     };
     let long_running = LONG_RUNNING.load(Ordering::Relaxed);
@@ -335,7 +407,7 @@ pub(crate) async fn replace_rejected_access_token(
     file: &CredentialsFile,
     rejected: &str,
 ) -> Result<Option<String>, AccessTokenError> {
-    let Some(credentials) = file.load()? else {
+    let Some(credentials) = file.load_unexpired()? else {
         return Ok(None);
     };
     let token = match &credentials.access_token {
@@ -363,7 +435,7 @@ async fn refresh(file: &CredentialsFile, credentials: &Credentials) -> Result<St
             Ok(response.access_token)
         }
         Err(RefreshError::InvalidToken) => {
-            file.delete_if_unchanged(&credentials.refresh_token)?;
+            file.expire(&credentials.refresh_token)?;
             Err(AccessTokenError::LoginExpired)
         }
         Err(e) => Err(AccessTokenError::Refresh(e)),
@@ -434,12 +506,50 @@ mod tests {
         // A refresh that started with another refresh token must not overwrite these.
         file.store_access_token("stdb_rt_other", &response("at-2")).unwrap();
         assert_eq!(file.load().unwrap().unwrap().access_token.as_deref(), Some("at-1"));
-        file.delete_if_unchanged("stdb_rt_other").unwrap();
+        file.expire("stdb_rt_other").unwrap();
         assert!(file.load().unwrap().is_some());
+
+        file.expire(TEST_VECTOR).unwrap();
+        assert_eq!(file.read().unwrap(), StoredLogin::Expired);
+        // Nor restore an expired login.
+        file.store_access_token(TEST_VECTOR, &response("at-3")).unwrap();
+        assert_eq!(file.read().unwrap(), StoredLogin::Expired);
 
         file.delete().unwrap();
         file.delete().unwrap();
-        assert_eq!(file.load().unwrap(), None);
+        assert_eq!(file.read().unwrap(), StoredLogin::None);
+    }
+
+    #[test]
+    fn refresh_waits_for_other_processes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = CredentialsFile::new(dir.path().join("credentials.toml"));
+        let credentials = Credentials {
+            auth_host: "https://spacetimedb.com".into(),
+            refresh_token: TEST_VECTOR.into(),
+            refresh_token_expires_at: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            login_method: LoginMethod::Browser,
+            access_token: None,
+        };
+        file.save(&credentials).unwrap();
+
+        // As if another process were logging out.
+        let lock = file.lock().unwrap();
+        let refresh = std::thread::spawn({
+            let file = file.clone();
+            let response = AccessTokenResponse {
+                access_token: "at-1".into(),
+                refresh_token_expires_at: credentials.refresh_token_expires_at,
+            };
+            move || file.store_access_token(TEST_VECTOR, &response).unwrap()
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(file.load().unwrap(), Some(credentials));
+        std::fs::remove_file(file.path()).unwrap();
+        drop(lock);
+
+        refresh.join().unwrap();
+        assert_eq!(file.read().unwrap(), StoredLogin::None);
     }
 
     #[test]
@@ -453,6 +563,8 @@ mod tests {
 
         assert_eq!(credentials_for("cli.toml"), dir.path().join("credentials.toml"));
         assert_ne!(credentials_for("config.staging"), credentials_for("config.production"));
+        assert_ne!(credentials_for("staging"), credentials_for("staging.toml"));
+        assert_ne!(credentials_for("cli"), credentials_for("cli.toml"));
         assert_eq!(
             credentials_for("staging.toml"),
             dir.path().join("staging.credentials.toml")

@@ -299,7 +299,7 @@ impl AuthHeader {
 enum SavedLogin {
     Token(AuthHeader),
     LoggedOut,
-    /// There was a login, but it can no longer be used and has been removed.
+    /// There was a login, but it can no longer be used.
     Expired(&'static str),
 }
 
@@ -564,6 +564,7 @@ pub fn resolve_sibling_binary(bin_name: &str) -> anyhow::Result<PathBuf> {
 pub(crate) mod tests {
     use super::*;
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    use spacetimedb_paths::{cli::CliTomlPath, FromPathUnchecked as _};
     use std::sync::{Arc, Mutex};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -576,9 +577,9 @@ pub(crate) mod tests {
         format!("e30.{}.signature", URL_SAFE_NO_PAD.encode(claims.to_string()))
     }
 
-    /// Serves `POST /api/auth/cli/token` with `access_token(2)`, and answers other
-    /// paths with 200 if the bearer token is `accepted`, else 401. Records the
-    /// path and bearer token of each request.
+    /// Serves `POST /api/auth/cli/token` with `access_token(2)`, or rejects a refresh
+    /// token other than [`REFRESH_TOKEN`]. Answers other paths with 200 if the bearer
+    /// token is `accepted`, else 401. Records the path and bearer token of each request.
     pub(crate) async fn stub_server(accepted: Option<String>) -> (String, Arc<Mutex<Vec<(String, String)>>>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -612,7 +613,9 @@ pub(crate) mod tests {
                     .find_map(|l| l.strip_prefix("authorization: Bearer "))
                     .unwrap_or_default()
                     .to_owned();
-                let (status, body) = if path == "/api/auth/cli/token" {
+                let (status, body) = if path == "/api/auth/cli/token" && !text.contains(REFRESH_TOKEN) {
+                    ("401 Unauthorized", r#"{"error":"invalid_token"}"#.to_owned())
+                } else if path == "/api/auth/cli/token" {
                     let body = serde_json::json!({ "access_token": access_token(2), "refresh_token_expires_at": "2099-01-01T00:00:00Z" });
                     ("200 OK", body.to_string())
                 } else if accepted.as_deref() == Some(bearer.as_str()) {
@@ -735,6 +738,43 @@ pub(crate) mod tests {
 
         assert!(error.to_string().contains("another account"), "{error}");
         assert_eq!(paths(&requests), ["/v1/database/db/sql"]);
+    }
+
+    /// A script that runs `spacetime publish` again after its login stopped working must
+    /// not publish as a new server-issued identity.
+    #[tokio::test]
+    async fn rejected_login_stays_expired() {
+        let (host, requests) = stub_server(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = credentials_file(&dir, &host);
+        file.save(&credentials::Credentials {
+            refresh_token: "stdb_rt_revoked".to_owned(),
+            access_token: None,
+            ..file.load().unwrap().unwrap()
+        })
+        .unwrap();
+
+        for _ in 0..2 {
+            // Loaded again, as by a new process.
+            let mut config = Config::new_with_localhost(CliTomlPath::from_path_unchecked(dir.path().join("cli.toml")));
+            let if_logged_out = IfLoggedOut::LogIn {
+                server: Some(&host),
+                interactive: false,
+            };
+            let error = get_auth_header(&mut config, false, if_logged_out).await.unwrap_err();
+            assert!(error.to_string().contains("expired or was revoked"), "{error}");
+            assert_eq!(config.spacetimedb_token(), None);
+        }
+        assert_eq!(paths(&requests), ["/api/auth/cli/token"]);
+
+        // A long-running command that still holds an access token reports it too.
+        let auth = AuthHeader {
+            token: Some(access_token(1)),
+            credentials: Some(file),
+        };
+        let request = reqwest::Client::new().get(format!("{host}v1/database/db/logs"));
+        let error = send_with_auth(request, &auth).await.unwrap_err();
+        assert!(error.to_string().contains("expired or was revoked"), "{error}");
     }
 
     #[tokio::test]
