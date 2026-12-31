@@ -224,7 +224,18 @@ try {
 
   call('mode', ['normal']);
   call('create', ['overlap']);
-  poll(2);
+  poll();
+  call('create_and_delete_as_other');
+  poll();
+  assert.deepEqual(
+    rows('SELECT state FROM daytona.sandbox')
+      .map(([state]) => state[0])
+      .filter(state => state !== 6)
+      .sort(),
+    [0, 2],
+    'the oldest sandbox is handled before a newer request'
+  );
+  poll();
   const beforeOverlap = rows('SELECT submits FROM remote')[0][0];
   call('mode', ['hold_reply']);
   call('run', ['overlap', 'exit 0']);
@@ -346,6 +357,7 @@ try {
         'overlapping workers and stale response',
         'host crash after command acceptance',
         'queued command after a brief outage',
+        'oldest sandbox first across owners',
       ],
     })
   );

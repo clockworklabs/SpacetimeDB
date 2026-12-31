@@ -162,13 +162,10 @@ export function client<Tx extends HostTx>(config: DaytonaConfig<Tx>) {
           ))
             db(tx).execution.id.delete(execution.id);
           table.id.delete(candidate.id);
-        } else if (
-          candidate.deleteRequested ||
-          candidate.state.tag === 'Queued'
-        ) {
+        } else {
           row = candidate;
           break;
-        } else row ??= candidate;
+        }
       }
       if (!row) return undefined;
       const claimed = {

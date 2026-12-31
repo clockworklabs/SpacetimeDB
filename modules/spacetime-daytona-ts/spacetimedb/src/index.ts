@@ -91,6 +91,11 @@ export const cancel = db.reducer(ctx => {
 export const otherOwner = db.reducer(ctx => {
   sandbox.deleteSandbox(ctx, { owner: 'another-owner', sandboxId: 1n });
 });
+export const createAndDeleteAsOther = db.reducer(ctx => {
+  const owner = 'another-owner';
+  const sandboxId = sandbox.createSandbox(ctx, { owner, requestKey: 'other' });
+  sandbox.deleteSandbox(ctx, { owner, sandboxId });
+});
 export const remove = db.reducer(ctx => {
   sandbox.deleteSandbox(ctx, {
     owner: ctx.sender.toHexString(),
@@ -285,7 +290,10 @@ export const poll = db.procedure(t.unit(), ctx => {
       if (row.state.tag !== 'Deleted' || mode === 'expire_history') {
         table.id.update({
           ...row,
-          checkAt: tx.timestamp,
+          checkAt:
+            row.checkAt.microsSinceUnixEpoch < tx.timestamp.microsSinceUnixEpoch
+              ? row.checkAt
+              : tx.timestamp,
           expiresAt: mode === 'expired' ? new Timestamp(0n) : row.expiresAt,
         });
       }
