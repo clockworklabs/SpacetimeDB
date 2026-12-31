@@ -26,6 +26,13 @@ struct ClientCheck {
     lang: Lang,
 }
 
+/// `HARNESS_FAILED` in client_harness.mjs.
+const HARNESS_FAILED: i32 = 70;
+
+#[derive(Debug, thiserror::Error)]
+#[error("client harness failed: {0}")]
+struct HarnessFailure(String);
+
 fn run(cmd: Command, cwd: &Path) -> Result<String> {
     let (code, stdout, stderr) = super::utils::run_with_timeout(cmd, cwd, Duration::from_secs(180))?;
     let output = format!(
@@ -33,6 +40,9 @@ fn run(cmd: Command, cwd: &Path) -> Result<String> {
         String::from_utf8_lossy(&stdout),
         String::from_utf8_lossy(&stderr)
     );
+    if code == HARNESS_FAILED {
+        return Err(HarnessFailure(output).into());
+    }
     ensure!(code == 0, "client check exited {code}: {output}");
     Ok(output)
 }
@@ -133,8 +143,11 @@ impl Scorer for ClientCheck {
     }
     fn score(&self, output: &str) -> ScoreDetails {
         let result = self.check(output);
-        if result.is_err() {
+        if let Err(error) = &result {
             // A panic stops the batch as an infrastructure error instead of scoring the model.
+            if error.is::<HarnessFailure>() {
+                panic!("{error:#}");
+            }
             if let Err(error) = check_runtime(self.lang) {
                 panic!("client sandbox unavailable: {error:#}");
             }

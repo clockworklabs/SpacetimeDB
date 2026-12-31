@@ -35,11 +35,11 @@ server.maxConnections = 32;
 server.on('upgrade', (request, socket, head) => {
   // Use Node's HTTP parser and reject bodies/pipelining. Only a WebSocket upgrade
   // for this database may leave this container, never general HTTP requests.
-  const url = new URL(request.url, 'http://relay');
+  const url = URL.parse(request.url, 'http://relay');
   if (
     request.method !== 'GET' ||
     !request.url.startsWith('/') ||
-    url.origin !== 'http://relay' ||
+    url?.origin !== 'http://relay' ||
     url.pathname !== endpoint ||
     request.headers.upgrade?.toLowerCase() !== 'websocket' ||
     request.headers['sec-websocket-version'] !== '13' ||

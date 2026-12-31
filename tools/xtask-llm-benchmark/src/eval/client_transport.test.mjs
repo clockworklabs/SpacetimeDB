@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { SANDBOX, startTransport } from './client_transport.mjs';
 
 test('isolated client can upgrade only its own database WebSocket', async () => {
@@ -119,6 +123,60 @@ test('isolated client can upgrade only its own database WebSocket', async () => 
       await new Promise(resolve => server.close(resolve));
     }
   }
+});
+
+async function harnessExitCode(respond, client) {
+  const server = http.createServer(respond);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const project = mkdtempSync(join(tmpdir(), 'llm-client-'));
+  try {
+    chmodSync(project, 0o755);
+    writeFileSync(join(project, 'client.cjs'), client);
+    const harness = spawn(
+      process.execPath,
+      [
+        fileURLToPath(new URL('./client_harness.mjs', import.meta.url)),
+        `http://127.0.0.1:${server.address().port}`,
+        'task-a',
+        'typescript',
+        project,
+      ],
+      { stdio: 'ignore' }
+    );
+    return await new Promise((resolve, reject) => {
+      harness.once('error', reject);
+      harness.once('exit', resolve);
+    });
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+test('a broken server is a harness failure', async () => {
+  const code = await harnessExitCode((request, response) => {
+    response.writeHead(500);
+    response.end();
+  }, '');
+  assert.equal(code, 70);
+});
+
+test('a server that breaks during the check is a harness failure', async () => {
+  const code = await harnessExitCode((request, response) => {
+    if (request.url !== '/v1/identity') response.writeHead(500);
+    response.end('{"token":"test"}');
+  }, 'process.exit(1)');
+  assert.equal(code, 70);
+});
+
+test('a client that exits with the status Docker uses is a wrong answer', async () => {
+  const code = await harnessExitCode((request, response) => {
+    response.end(
+      request.url === '/v1/identity' ? '{"token":"test"}' : '[{"rows":[[0]]}]'
+    );
+  }, 'process.exit(125)');
+  assert.equal(code, 1);
 });
 
 test('a first frame split across TCP chunks arrives whole before replies are held', async () => {

@@ -9,6 +9,21 @@ import {
   startTransport,
 } from './client_transport.mjs';
 
+// Tells the scorer that the check itself broke, so the answer gets no score.
+const HARNESS_FAILED = 70;
+let harnessFailed = false;
+process.on('exit', () => {
+  if (harnessFailed) process.exitCode = HARNESS_FAILED;
+});
+async function harnessStep(step) {
+  try {
+    return await step();
+  } catch (error) {
+    harnessFailed = true;
+    throw error;
+  }
+}
+
 const [host, database, language, outputDirectory] = process.argv.slice(2);
 assert.ok(['typescript', 'csharp', 'rust'].includes(language));
 const [image, ...program] = {
@@ -25,8 +40,26 @@ const [image, ...program] = {
     'rustc --edition=2024 -L dependency="$DEPS" --extern spacetimedb_sdk=$(echo "$DEPS"/libspacetimedb_sdk-*.rlib) --extern serde_json=$(echo "$DEPS"/libserde_json-*.rlib) main.rs -o /tmp/client && exec /tmp/client',
   ],
 }[language];
+let token;
+function post(path, body) {
+  return harnessStep(async () => {
+    const response = await fetch(host + path, {
+      method: 'POST',
+      headers: {
+        ...(token && { Authorization: `Bearer ${token}` }),
+        'Content-Type': 'application/json',
+      },
+      body,
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await response.text();
+    assert.ok(response.ok, text);
+    return text;
+  });
+}
+({ token } = JSON.parse(await post('/v1/identity')));
 const containerName = `llm-client-${randomUUID()}`;
-const transport = await startTransport(host, database);
+const transport = await harnessStep(() => startTransport(host, database));
 // Only the client project enters the container. No checkout, keys, host environment,
 // Docker socket, or writable host mount is available to generated code.
 const child = spawn(
@@ -50,6 +83,10 @@ const child = spawn(
     'timeout',
     '--kill-after=5',
     '150',
+    'sh',
+    '-ec',
+    'echo CLIENT_STARTED; exec "$@"',
+    'sh',
     ...program,
   ],
   { stdio: ['pipe', 'pipe', 'pipe'] }
@@ -58,9 +95,16 @@ let failure;
 let nextId = 0;
 const pending = new Map();
 child.on('error', error => {
+  harnessFailed = true;
   failure = error;
 });
-child.on('exit', (code, signal) => {
+let started = false;
+child.stdout.once('data', () => {
+  started = true;
+});
+child.on('close', (code, signal) => {
+  // Docker exits with 125 when it cannot start the container, but so can the client.
+  if (code === 125 && !started) harnessFailed = true;
   failure ??= new Error(`client exited: ${code ?? signal}`);
 });
 child.stdin.on('error', error => {
@@ -96,7 +140,7 @@ createInterface({ input: child.stdout }).on('line', line => {
   }
 });
 async function rpc(command, extra = {}) {
-  transport.check();
+  await harnessStep(() => transport.check());
   if (failure) throw failure;
   const id = ++nextId;
   let timer;
@@ -136,7 +180,7 @@ async function assertNotReadyBeforeApply(connect) {
   await connect();
   const deadline = Date.now() + 20000;
   while (!transport.receivedFirstFrame()) {
-    transport.check();
+    await harnessStep(() => transport.check());
     assert.ok(Date.now() < deadline, 'client did not connect');
     await sleep(50);
   }
@@ -145,36 +189,17 @@ async function assertNotReadyBeforeApply(connect) {
   assert.equal(applying.ready, false, 'ready before the subscription applied');
   transport.holdAfterFirstFrame(false);
 }
-let token;
 async function serverValue() {
-  const response = await fetch(`${host}/v1/database/${database}/sql`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: 'SELECT value FROM counter',
-    signal: AbortSignal.timeout(10000),
-  });
-  assert.ok(response.ok, await response.clone().text());
-  return (await response.json())[0].rows[0][0];
+  const result = await post(
+    `/v1/database/${database}/sql`,
+    'SELECT value FROM counter'
+  );
+  return JSON.parse(result)[0].rows[0][0];
 }
 async function addOnServer(delta) {
-  const response = await fetch(`${host}/v1/database/${database}/call/add`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify([delta]),
-    signal: AbortSignal.timeout(10000),
-  });
-  assert.ok(response.ok, await response.text());
+  await post(`/v1/database/${database}/call/add`, JSON.stringify([delta]));
 }
 try {
-  const tokenResponse = await fetch(`${host}/v1/identity`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(10000),
-  });
-  assert.ok(tokenResponse.ok);
-  ({ token } = await tokenResponse.json());
   await assertNotReadyBeforeApply(() =>
     rpc('start', { uri: transport.uri, database })
   );
@@ -266,13 +291,18 @@ try {
   while (transport.openSockets() > 0 && Date.now() < closing) await sleep(50);
   assert.equal(transport.openSockets(), 0, 'stop must close the connection');
   console.log('CLIENT_RECOVERY_OK');
+} catch (error) {
+  // Blame the answer only if the relay and the server still work.
+  await harnessStep(() => transport.check());
+  await serverValue();
+  throw error;
 } finally {
   try {
     removeContainer(containerName);
   } catch (error) {
     console.error(error.message);
-    process.exitCode = 1;
+    harnessFailed = true;
   }
   child.kill();
-  transport.close();
+  await harnessStep(() => transport.close());
 }
