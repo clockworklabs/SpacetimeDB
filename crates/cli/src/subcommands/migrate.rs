@@ -166,13 +166,10 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         .module_def_with_accessor_names()
         .await
         .with_context(|| format!("could not get the schema of database `{}`", resolved.database))?;
-    let old: ModuleDef = old.try_into().context("the database's schema is invalid")?;
     if !accessor_names {
-        eprintln!(
-            "Warning: the server doesn't keep accessor names in the schema it serves, \
-             so the migration will use the canonical names of the old tables' columns and indexes."
-        );
+        without_accessor_names(language)?;
     }
+    let old: ModuleDef = old.try_into().context("the database's schema is invalid")?;
 
     // ...and the schema of the module that will replace it.
     let wasm_path = match args.get_one::<PathBuf>("wasm_file") {
@@ -297,6 +294,23 @@ async fn exec_generate(mut config: Config, args: &ArgMatches) -> anyhow::Result<
         }
         None => println!("Fill in `migrate`, then publish the module to run it."),
     }
+    Ok(())
+}
+
+/// Handles a schema served without its column and index accessors, as older servers serve it.
+/// C# fails.
+fn without_accessor_names(language: ModuleLanguage) -> anyhow::Result<()> {
+    if language == ModuleLanguage::Csharp {
+        anyhow::bail!(
+            "the server doesn't keep accessor names in the schema it serves, \
+             and C# migrations need them to find the old tables' indexes. \
+             Update the server to generate a migration for a C# module."
+        );
+    }
+    eprintln!(
+        "Warning: the server doesn't keep accessor names in the schema it serves, \
+         so the migration will use the canonical names of the old tables' columns and indexes."
+    );
     Ok(())
 }
 
@@ -560,6 +574,13 @@ fn display_relative(path: &Path) -> String {
 mod tests {
     use super::*;
     use spacetimedb_codegen::OutputFile;
+
+    #[test]
+    fn schema_without_accessor_names_is_refused_for_csharp() {
+        let error = without_accessor_names(ModuleLanguage::Csharp).unwrap_err();
+        assert!(error.to_string().contains("Update the server"), "{error:#}");
+        without_accessor_names(ModuleLanguage::Rust).unwrap();
+    }
 
     #[test]
     fn submodule_dir_follows_rust_module_layout() {
