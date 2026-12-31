@@ -52,7 +52,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
         database: database.cloned().unwrap_or_default(),
     };
 
-    let client = build_client(&conn);
+    let client = build_client();
     let url = match database {
         Some(_) => conn.db_uri("mcp"),
         None => conn.host_uri("mcp"),

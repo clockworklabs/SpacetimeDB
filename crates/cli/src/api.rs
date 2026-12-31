@@ -1,7 +1,7 @@
 use std::iter::Sum;
 use std::ops::Add;
 
-use reqwest::{header, Client, RequestBuilder};
+use reqwest::{Client, RequestBuilder};
 use serde::Deserialize;
 
 use spacetimedb_lib::db::raw_def::v10::RawModuleDefV10;
@@ -39,16 +39,9 @@ impl Connection {
     }
 }
 
-pub fn build_client(con: &Connection) -> Client {
-    let mut builder = Client::builder().user_agent(APP_USER_AGENT);
-
-    if let Some(auth_header) = con.auth_header.to_header() {
-        let headers = http::HeaderMap::from_iter([(header::AUTHORIZATION, auth_header)]);
-
-        builder = builder.default_headers(headers);
-    }
-
-    builder.build().unwrap()
+/// A client for SpacetimeDB. It does not authenticate: send requests with [`send_with_auth`].
+pub fn build_client() -> Client {
+    Client::builder().user_agent(APP_USER_AGENT).build().unwrap()
 }
 
 pub struct ClientApi {
@@ -58,7 +51,7 @@ pub struct ClientApi {
 
 impl ClientApi {
     pub fn new(con: Connection) -> Self {
-        let client = build_client(&con);
+        let client = build_client();
         Self { con, client }
     }
 
