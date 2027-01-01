@@ -61,9 +61,11 @@ impl Snapshot {
     ) -> Result<(), SnapshotError> {
         common::write_blobs(
             &repo.blobs,
-            parent.map(|repo| match repo {
-                ParentRepo::V0(repo) => &repo.inner,
-                ParentRepo::V1(repo) => &repo.blobs,
+            parent.and_then(|repo| match repo {
+                ParentRepo::V0(repo) => Some(&repo.inner),
+                ParentRepo::V1(repo) => Some(&repo.blobs),
+                // A V1 snapshot never hardlinks from a V2 parent.
+                ParentRepo::V2(_) => None,
             }),
             |entry| self.0.blobs.push(entry),
             counter,
@@ -71,9 +73,11 @@ impl Snapshot {
         )?;
         common::write_tables(
             &repo.pages,
-            parent.map(|repo| match repo {
-                ParentRepo::V0(repo) => &repo.inner,
-                ParentRepo::V1(repo) => &repo.blobs,
+            parent.and_then(|repo| match repo {
+                ParentRepo::V0(repo) => Some(&repo.inner),
+                ParentRepo::V1(repo) => Some(&repo.blobs),
+                // A V1 snapshot never hardlinks from a V2 parent.
+                ParentRepo::V2(_) => None,
             }),
             |entry| self.0.tables.push(entry),
             counter,
@@ -175,6 +179,7 @@ impl SnapshotRepo {
         match key {
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
+            ObjectKey::Index(hash) => unreachable!("version 1 snapshots hold no index pages, asked for {hash:?}"),
         }
     }
 
@@ -231,9 +236,17 @@ impl ObjectProvider for SnapshotRepo {
     type Reader = <DirTrie as ObjectProvider>::Reader;
 
     fn object_reader(&self, key: ObjectKey) -> impl Future<Output = io::Result<Self::Reader>> + Send {
-        match key {
-            ObjectKey::Page(_) => self.pages.object_reader(key),
-            ObjectKey::Blob(_) => self.blobs.object_reader(key),
-        }
+        let trie = match key {
+            ObjectKey::Page(_) => &self.pages,
+            ObjectKey::Blob(_) => &self.blobs,
+            ObjectKey::Index(hash) => {
+                let error = io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("version 1 snapshots hold no index pages, asked for {hash:?}"),
+                );
+                return futures::future::Either::Left(futures::future::ready(Err(error)));
+            }
+        };
+        futures::future::Either::Right(trie.object_reader(key))
     }
 }

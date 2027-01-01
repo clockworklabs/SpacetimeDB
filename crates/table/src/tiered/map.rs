@@ -163,6 +163,9 @@ fn hash_prefix<H: Hasher>(bytes: &[u8], state: &mut H) {
 pub enum ObjectKey {
     Page(PageHash),
     Blob(BlobHashWrapper),
+    /// A page of a sorted run persisted by a snapshot.
+    /// Index pages are snapshot objects only: tiered storage never holds them.
+    Index(IndexPageHash),
 }
 
 impl ObjectKey {
@@ -170,6 +173,9 @@ impl ObjectKey {
         match self {
             Self::Page(_) => ObjectType::Page,
             Self::Blob(_) => ObjectType::Blob,
+            Self::Index(hash) => {
+                unreachable!("index page {hash:?} in tiered storage: index pages are snapshot objects only")
+            }
         }
     }
 
@@ -180,26 +186,35 @@ impl ObjectKey {
         match self {
             Self::Page(hash) => hash.as_bytes(),
             Self::Blob(hash) => hash.as_bytes(),
+            Self::Index(hash) => hash.as_bytes(),
         }
     }
 
     pub fn as_page_hash(&self) -> Option<&PageHash> {
         match self {
             Self::Page(hash) => Some(hash),
-            Self::Blob(_) => None,
+            Self::Blob(_) | Self::Index(_) => None,
         }
     }
 
     pub fn as_blob_hash(&self) -> Option<&BlobHashWrapper> {
         match self {
             Self::Blob(hash) => Some(hash),
-            Self::Page(_) => None,
+            Self::Page(_) | Self::Index(_) => None,
+        }
+    }
+
+    pub fn as_index_page_hash(&self) -> Option<&IndexPageHash> {
+        match self {
+            Self::Index(hash) => Some(hash),
+            Self::Page(_) | Self::Blob(_) => None,
         }
     }
 }
 
 const _: () = {
     assert!(BlobHash::SIZE == PageHash::SIZE);
+    assert!(IndexPageHash::SIZE == PageHash::SIZE);
     assert!(ObjectKey::SIZE == BlobHash::SIZE);
 };
 
@@ -209,6 +224,7 @@ impl Hash for ObjectKey {
         match self {
             Self::Page(hash) => hash.hash(state),
             Self::Blob(hash) => hash.hash(state),
+            Self::Index(hash) => hash.hash(state),
         }
     }
 }
@@ -245,6 +261,12 @@ impl From<PageHash> for ObjectKey {
     }
 }
 
+impl From<IndexPageHash> for ObjectKey {
+    fn from(hash: IndexPageHash) -> Self {
+        Self::Index(hash)
+    }
+}
+
 impl From<&mut Page> for ObjectKey {
     fn from(page: &mut Page) -> Self {
         Self::Page(page.into())
@@ -256,6 +278,7 @@ impl From<ObjectKey> for blake3::Hash {
         match key {
             ObjectKey::Page(hash) => hash.into(),
             ObjectKey::Blob(hash) => hash.into(),
+            ObjectKey::Index(hash) => hash.into(),
         }
     }
 }

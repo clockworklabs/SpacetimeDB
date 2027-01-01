@@ -1,11 +1,12 @@
 use std::{collections::BTreeSet, io::Cursor, sync::Arc};
 
 use proptest::{collection::vec, prelude::*};
-use spacetimedb_sats::{product, AlgebraicType};
+use spacetimedb_primitives::IndexId;
+use spacetimedb_sats::{product, AlgebraicType, AlgebraicValue};
 use spacetimedb_schema::schema::TableSchema;
 use spacetimedb_table::{
     indexes::SquashedOffset,
-    tiered::{EvictionPolicy, TieredDatabaseStorage, TieredStorageConfig},
+    tiered::{EvictionPolicy, IndexPageHash, TieredDatabaseStorage, TieredStorageConfig},
 };
 use tempfile::tempdir;
 
@@ -21,17 +22,47 @@ const BLOB_USES: u32 = 3;
 enum Version {
     V0,
     V1,
+    V2,
 }
 
-const VERSIONS: [Version; 2] = [Version::V0, Version::V1];
+const VERSIONS: [Version; 3] = [Version::V0, Version::V1, Version::V2];
 
 impl Version {
     fn number(self) -> u8 {
         match self {
             Self::V0 => 0,
             Self::V1 => 1,
+            Self::V2 => 2,
         }
     }
+}
+
+/// The index of [`TABLE`] that V2 fixtures persist.
+const INDEX: IndexId = IndexId(5);
+
+/// The pages of the run V2 fixtures persist, in the order they were written.
+/// Enough entries for a run with more than one level.
+fn fixture_run() -> (Option<IndexPageHash>, Vec<(IndexPageHash, Vec<u8>)>) {
+    let mut pages = Vec::new();
+    let mut writer = run::RunWriter::new(|hash, page: &[u8]| {
+        pages.push((hash, page.to_vec()));
+        Ok::<(), std::convert::Infallible>(())
+    });
+    for i in 0..12_000u64 {
+        writer.push(AlgebraicValue::U64(i), i).unwrap();
+    }
+    let root = writer.finish().unwrap();
+    (root, pages)
+}
+
+/// The number of objects a fixture `manifest` has.
+fn expected_objects(manifest: &Snapshot) -> usize {
+    // A page and a blob, plus the pages of the fixture run in a V2 manifest that persists it.
+    let run_pages = match manifest {
+        Snapshot::V2(inner) if !inner.indexes().is_empty() => fixture_run().1.len(),
+        _ => 0,
+    };
+    2 + run_pages
 }
 
 fn v0_manifest(offset: TxOffset) -> v0::Snapshot {
@@ -71,6 +102,7 @@ fn capture(
     let manifest = match version {
         Version::V0 => Snapshot::V0(v0_manifest(offset)),
         Version::V1 => Snapshot::V1(v1::Snapshot::new(v0_manifest(offset))),
+        Version::V2 => Snapshot::V2(v2::Snapshot::new(v0_manifest(offset))),
     };
     let mut writable = manifest.into_writable(&dir)?;
 
@@ -94,6 +126,25 @@ fn capture(
         RepoAndManifest::V1 { manifest, .. } => {
             manifest.get_mut().tables[0].pages.push(ZERO_HASH_DENOTING_ABSENT_PAGE);
         }
+        RepoAndManifest::V2 { manifest, repo } => {
+            manifest.get_mut().tables[0].pages.push(ZERO_HASH_DENOTING_ABSENT_PAGE);
+
+            // Persist a run of index pages, as capture will.
+            let (root, pages) = fixture_run();
+            let mut counter = CountCreated::default();
+            for (hash, page) in &pages {
+                repo.indexes
+                    .hardlink_or_write(None, hash.as_bytes(), || Ok(page), &mut counter)?;
+            }
+            assert_eq!(counter.objects_written as usize, pages.len());
+            assert!(pages.len() > 1, "the fixture run has more than one level");
+            manifest.indexes.push(v2::PersistedIndex {
+                table_id: TABLE,
+                target: v2::IndexTarget::Index(INDEX),
+                format_version: run::FORMAT_VERSION,
+                data: v2::IndexData::from_root(root),
+            });
+        }
     }
     let manifest = writable.manifest();
     let pending = UnflushedSnapshot {
@@ -112,7 +163,9 @@ fn capture(
 
 fn at_version(manifest: &Snapshot, version: Version, offset: TxOffset) -> Snapshot {
     let mut snapshot = match (version, manifest) {
-        (Version::V0, Snapshot::V0(_)) | (Version::V1, Snapshot::V1(_)) => manifest.clone(),
+        (Version::V0, Snapshot::V0(_)) | (Version::V1, Snapshot::V1(_)) | (Version::V2, Snapshot::V2(_)) => {
+            manifest.clone()
+        }
         (Version::V1, Snapshot::V0(inner)) => Snapshot::V1(v1::Snapshot::new(inner.clone())),
         (Version::V0, Snapshot::V1(inner)) => {
             // Downgrading is only a test fixture operation: V0 and V1 share
@@ -120,6 +173,17 @@ fn at_version(manifest: &Snapshot, version: Version, offset: TxOffset) -> Snapsh
             let mut inner = (**inner).clone();
             inner.version = v0::SNAPSHOT_VERSION;
             Snapshot::V0(inner)
+        }
+        (Version::V2, Snapshot::V0(inner)) => Snapshot::V2(v2::Snapshot::from_parts(inner.clone(), vec![])),
+        (Version::V2, Snapshot::V1(inner)) => Snapshot::V2(v2::Snapshot::from_parts((**inner).clone(), vec![])),
+        (Version::V0 | Version::V1, Snapshot::V2(inner)) => {
+            // Downgrading drops the persisted indexes, which older versions cannot hold.
+            let mut inner = (**inner).clone();
+            inner.version = version.number();
+            match version {
+                Version::V0 => Snapshot::V0(inner),
+                _ => Snapshot::V1(v1::Snapshot::new(inner)),
+            }
         }
     };
     *snapshot.tx_offset_mut() = offset;
@@ -130,20 +194,24 @@ fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) ->
     let dir = root.snapshot_dir(manifest.tx_offset());
     let writable = manifest.clone().into_writable(&dir)?;
     let mut expected = BTreeSet::new();
-    for key in writable.objects() {
+    for key in writable.objects()? {
         // Construct expected paths independently of the repository's path resolver.
         let hash = key.to_string();
         let namespace = match (version, key) {
             (Version::V0, _) => dir.objects().0,
             (Version::V1, ObjectKey::Page(_)) => dir.objects().pages().0,
             (Version::V1, ObjectKey::Blob(_)) => dir.objects().blobs().0,
+            (Version::V1, ObjectKey::Index(_)) => unreachable!("V1 snapshots hold no index pages"),
+            (Version::V2, ObjectKey::Page(_)) => dir.objects().pages().0,
+            (Version::V2, ObjectKey::Blob(_)) => dir.objects().blobs().0,
+            (Version::V2, ObjectKey::Index(_)) => dir.objects().indexes().0,
         };
         let path = namespace.join(&hash[..2]).join(&hash[2..]);
         assert_eq!(writable.file_path(key), path);
         assert!(path.is_file(), "missing object at {}", path.display());
         expected.insert(path);
     }
-    assert_eq!(expected.len(), 2);
+    assert_eq!(expected.len(), expected_objects(manifest));
 
     // Compare the full object tree so a correct copy cannot hide extra files in
     // the wrong layout or an object for the absent-page sentinel.
@@ -152,7 +220,7 @@ fn assert_layout(root: &SnapshotsPath, manifest: &Snapshot, version: Version) ->
     let mut visited = 0u32;
     while let Some(directory) = directories.pop() {
         visited += 1;
-        assert!(visited <= 8, "fixture has at most eight object directories");
+        assert!(visited <= 64, "fixture has at most 64 object directories");
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
@@ -216,6 +284,48 @@ fn v1_writes_separate_page_and_blob_namespaces() -> anyhow::Result<()> {
     Ok(())
 }
 
+#[test]
+fn v2_writes_separate_page_blob_and_index_namespaces() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let manifest = capture(&root, Version::V2, OFFSET, b"v2 blob", 123)?;
+    assert_layout(&root, &manifest, Version::V2)?;
+    let names = fs::read_dir(root.snapshot_dir(OFFSET).objects().0)?
+        .map(|entry| entry.map(|entry| entry.file_name()))
+        .collect::<io::Result<BTreeSet<_>>>()?;
+    assert_eq!(names, ["pages".into(), "blobs".into(), "indexes".into()].into());
+
+    // The manifest names only the run's root, and listing walks the rest of the run.
+    let Snapshot::V2(inner) = &manifest else { unreachable!() };
+    assert_eq!(inner.index_roots().count(), 1);
+    assert_eq!(manifest.total_objects(), 3);
+
+    Ok(())
+}
+
+#[test]
+fn v2_listing_fails_on_a_missing_index_page() -> anyhow::Result<()> {
+    let temp = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(temp.path());
+    let manifest = capture(&root, Version::V2, OFFSET, b"v2 blob", 123)?;
+    let writable = manifest.into_writable(&root.snapshot_dir(OFFSET))?;
+
+    // Remove a leaf, which only a directory page names.
+    let (_, pages) = fixture_run();
+    let (leaf, _) = pages.first().unwrap();
+    fs::remove_file(writable.file_path(ObjectKey::Index(*leaf)))?;
+    let error = writable.objects().expect_err("a run with a missing page");
+    assert!(matches!(
+        error,
+        SnapshotError::ReadObject {
+            ty: ObjectType::Index(_),
+            ..
+        }
+    ));
+
+    Ok(())
+}
+
 proptest! {
     #[test]
     fn v1_conversion_sets_version_one(
@@ -269,6 +379,31 @@ proptest! {
 }
 
 #[test]
+fn v2_deserialization_requires_version_two() -> anyhow::Result<()> {
+    let index = v2::PersistedIndex {
+        table_id: TABLE,
+        target: v2::IndexTarget::PointerMap,
+        format_version: run::FORMAT_VERSION,
+        data: v2::IndexData::SortedRun(None),
+    };
+    for version in 0..=u8::MAX {
+        let mut manifest = v2::Snapshot::from_parts(v0_manifest(OFFSET), vec![index]);
+        manifest.get_mut().version = version;
+        let encoded = bsatn::to_vec(&manifest)?;
+        let decoded = bsatn::from_slice::<v2::Snapshot>(&encoded);
+        if version == v2::SNAPSHOT_VERSION {
+            let decoded = decoded?;
+            assert_eq!(decoded.version, v2::SNAPSHOT_VERSION);
+            assert_eq!(decoded.indexes(), [index]);
+        } else {
+            assert!(decoded.is_err(), "V2 accepted wire version {version}");
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
 fn v1_deserialization_requires_version_one() -> anyhow::Result<()> {
     // Exhaust every possible version byte, including V0 and future versions.
     for version in 0..=u8::MAX {
@@ -288,7 +423,7 @@ fn v1_deserialization_requires_version_one() -> anyhow::Result<()> {
 
 #[test]
 fn rejects_unsupported_versions() -> anyhow::Result<()> {
-    for version in [2, u8::MAX] {
+    for version in [3, u8::MAX] {
         let temp = tempdir()?;
         let root = SnapshotsPath::from_path_unchecked(temp.path());
         let mut manifest = capture(&root, Version::V0, OFFSET, b"blob", 123)?;
@@ -334,7 +469,7 @@ async fn remote_selects_layout_from_received_version() -> anyhow::Result<()> {
         let target = tempdir()?;
         let root = SnapshotsPath::from_path_unchecked(target.path());
         let stats = synchronize_snapshot(provider, root.clone(), received.clone()).await?;
-        assert_eq!(stats.objects_written, 2);
+        assert_eq!(stats.objects_written as usize, expected_objects(&received));
         assert_eq!(stats.objects_hardlinked, 0);
         assert_layout(&root, &received, version)?;
         assert_restored(&root, OFFSET, bytes, 123)?;
@@ -372,9 +507,16 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
             synchronize_snapshot(self.provider.clone(), root.clone(), parent).await?;
             let child = at_version(&self.original, child_version, OFFSET + 1);
 
-            let stats = if matches!((parent_version, child_version), (Version::V1, Version::V0)) {
+            let hardlinks = match (parent_version, child_version) {
+                // V1 -> V0 should not perform hardlinking.
+                (Version::V1, Version::V0) => false,
+                // V2 hardlinks only within its own version.
+                (Version::V2, Version::V2) => true,
+                (Version::V2, _) | (_, Version::V2) => false,
+                _ => true,
+            };
+            let stats = if !hardlinks {
                 let stats = synchronize_snapshot(self.provider.clone(), root.clone(), child.clone()).await?;
-                // V1 -> V0 should not perform hardlinking
                 assert_eq!(stats.objects_hardlinked, 0);
                 assert_eq!(stats.objects_written, 2);
                 stats
@@ -420,6 +562,34 @@ async fn remote_hardlinks_across_versions_and_skips_existing_objects() -> anyhow
     }
 
     drop(source);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn remote_hardlinks_index_runs_from_a_v2_parent() -> anyhow::Result<()> {
+    let bytes = b"a blob next to a persisted index";
+    let source = tempdir()?;
+    let source_root = SnapshotsPath::from_path_unchecked(source.path());
+    let original = capture(&source_root, Version::V2, OFFSET, bytes, 123)?;
+    let provider = original.clone().into_writable(&source_root.snapshot_dir(OFFSET))?;
+    let objects = expected_objects(&original) as u64;
+
+    let target = tempdir()?;
+    let root = SnapshotsPath::from_path_unchecked(target.path());
+    let stats = synchronize_snapshot(provider, root.clone(), original.clone()).await?;
+    assert_eq!(stats.objects_written, objects);
+
+    // The child shares every object with its parent, index pages included,
+    // so nothing is fetched: the fetcher reads hardlinked directory pages to find their children.
+    let child = at_version(&original, Version::V2, OFFSET + 1);
+    let stats = synchronize_snapshot(no_fetch(), root.clone(), child.clone()).await?;
+    assert_eq!(stats.objects_hardlinked, objects);
+    assert_eq!(stats.objects_written, 0);
+    assert_layout(&root, &child, Version::V2)?;
+
+    let stats = synchronize_snapshot(no_fetch(), root.clone(), child).await?;
+    assert_eq!(stats.objects_skipped, objects);
 
     Ok(())
 }

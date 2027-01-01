@@ -137,7 +137,7 @@ async fn verifies_objects() -> anyhow::Result<()> {
 
     // Pick a random object to mess with.
     let random_object_path = {
-        let all_objects = src.snapshot.objects().collect::<Box<[_]>>();
+        let all_objects = src.snapshot.objects()?.into_boxed_slice();
         let random_object = all_objects.choose(&mut rand::rng()).copied().unwrap();
         blob_provider.file_path(random_object)
     };

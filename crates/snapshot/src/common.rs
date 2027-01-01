@@ -29,7 +29,7 @@ use spacetimedb_table::{
 use tempfile::NamedTempFile;
 
 use crate::{
-    v0, v1, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
+    v0, v1, v2, BlobEntry, FileOrDirPath, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotReadKindMetrics,
     TableEntry, TablePages, MAGIC, SNAPSHOT_DIR_EXT, ZERO_HASH_DENOTING_ABSENT_PAGE,
 };
 
@@ -108,6 +108,9 @@ pub(crate) fn read_from_reader(
         v1::SNAPSHOT_VERSION => bsatn::from_slice(&snapshot_bsatn)
             .map_err(deserialize)
             .map(Snapshot::V1),
+        v2::SNAPSHOT_VERSION => bsatn::from_slice(&snapshot_bsatn)
+            .map_err(deserialize)
+            .map(Snapshot::V2),
         v => Err(bad_version(v)),
     }?;
 

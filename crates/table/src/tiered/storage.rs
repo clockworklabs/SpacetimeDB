@@ -871,6 +871,9 @@ fn object_from_trusted_bytes(key: ObjectKey, bytes: ObjectBytes) -> Object {
     let inner = match key {
         ObjectKey::Page(hash) => ObjectInner::Page { hash, bytes },
         ObjectKey::Blob(hash) => ObjectInner::Blob { hash, bytes },
+        ObjectKey::Index(hash) => {
+            unreachable!("index page {hash:?} in tiered storage: index pages are snapshot objects only")
+        }
     };
     Object { inner }
 }

@@ -15,7 +15,11 @@ use crossbeam_queue::ArrayQueue;
 use futures::{stream, StreamExt as _, TryStreamExt as _};
 use log::warn;
 use scopeguard::ScopeGuard;
-use spacetimedb_fs_utils::{compression::ZSTD_MAGIC_BYTES, dir_trie::DirTrie, lockfile::Lockfile};
+use spacetimedb_fs_utils::{
+    compression::{CompressReader, ZSTD_MAGIC_BYTES},
+    dir_trie::DirTrie,
+    lockfile::Lockfile,
+};
 use spacetimedb_lib::bsatn;
 use spacetimedb_paths::server::{SnapshotDirPath, SnapshotsPath};
 use spacetimedb_sats::buffer::BufWriter as SatsWriter;
@@ -23,7 +27,7 @@ use spacetimedb_table::{
     blob_store::BlobHash,
     page::Page,
     page_pool::PagePool,
-    tiered::{ObjectKey, PageHash},
+    tiered::{IndexPageHash, ObjectKey, PageHash},
 };
 use tempfile::NamedTempFile;
 use tokio::{
@@ -37,7 +41,7 @@ use tokio_util::io::{InspectReader, InspectWriter, StreamReader};
 use zstd_framed::AsyncZstdReader;
 
 use crate::{
-    common::read_from_file, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotRepository, WritableSnapshot,
+    common::read_from_file, run, ObjectType, ParentRepo, Snapshot, SnapshotError, SnapshotRepository, WritableSnapshot,
 };
 
 pub type Result<T> = std::result::Result<T, SnapshotError>;
@@ -328,7 +332,7 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
         }
 
         // Get all the objects.
-        tokio::try_join!(self.fetch_blobs(), self.fetch_pages())?;
+        tokio::try_join!(self.fetch_blobs(), self.fetch_pages(), self.fetch_index_runs())?;
 
         // Success. Write out the snapshot file.
         atomically((!self.dry_run).then_some(snapshot_file_path.0), |out| async {
@@ -368,6 +372,118 @@ impl<P: ObjectProvider> SnapshotFetcher<P> {
             .map(Ok)
             .try_for_each_concurrent(FETCH_CONCURRENCY, |task| task)
             .await
+    }
+
+    /// Fetches every page of every run a V2 manifest names, one level of all runs at a time.
+    ///
+    /// The manifest names only each run's root, so each page is read to find its children.
+    async fn fetch_index_runs(&self) -> Result<()> {
+        let Snapshot::V2(manifest) = &self.manifest else {
+            return Ok(());
+        };
+        let mut level: Vec<IndexPageHash> = manifest.index_roots().collect();
+        // Each iteration fetches one level, and a run has fewer than `LEVELS_MAX` levels.
+        for _ in 0..=run::LEVELS_MAX {
+            // Runs can share pages. Fetch each once.
+            level.sort_unstable_by_key(|hash| *hash.as_bytes());
+            level.dedup();
+            if level.is_empty() {
+                return Ok(());
+            }
+
+            let tasks = level
+                .iter()
+                .map(|&hash| self.fetch_index_page(hash))
+                .collect::<Box<[_]>>();
+            let children: Vec<Vec<IndexPageHash>> = stream::iter(tasks)
+                .buffer_unordered(FETCH_CONCURRENCY)
+                .try_collect()
+                .await?;
+            level = children.into_iter().flatten().collect();
+        }
+        unreachable!("a run has fewer than {} levels", run::LEVELS_MAX)
+    }
+
+    /// Fetches the index page `hash`, unless the target or parent repo already has it,
+    /// and returns the pages it points to.
+    async fn fetch_index_page(&self, hash: IndexPageHash) -> Result<Vec<IndexPageHash>> {
+        let key = ObjectKey::Index(hash);
+        let err = |cause| self.read_object_error(key.into(), cause);
+
+        let bytes = match self.object_file_path(key).await? {
+            // The page is already in the target repo, perhaps just hardlinked from the parent.
+            // Read it back to find its children.
+            None => {
+                let path = self.object_repo.file_path(key);
+                spawn_blocking(move || {
+                    let mut reader = CompressReader::new(std::fs::File::open(path)?)?;
+                    let mut bytes = Vec::new();
+                    std::io::Read::read_to_end(&mut reader, &mut bytes)?;
+                    Ok::<_, io::Error>(Bytes::from(bytes))
+                })
+                .await
+                .unwrap()
+                .map_err(err)?
+            }
+            Some(dst_path) => {
+                let mut received = None;
+                atomically((!self.dry_run).then_some(dst_path), |out| async {
+                    let mut out = BufWriter::new(out);
+                    let src = self.provider.object_reader(key).await.map_err(err)?;
+                    received = Some(self.copy_object(src, &mut out).await.map_err(err)?);
+                    Ok(out.into_inner())
+                })
+                .await?;
+                self.stats.wrote_object();
+                received.expect("`atomically` runs its closure")
+            }
+        };
+
+        let computed = IndexPageHash::hash_from_bytes(&bytes);
+        if computed != hash {
+            return Err(SnapshotError::HashMismatch {
+                ty: key.into(),
+                expected: *hash.as_bytes(),
+                computed: *computed.as_bytes(),
+                source_repo: self.dir.0.clone().into(),
+            });
+        }
+        run::child_pages(&bytes).map_err(|reason| err(io::Error::new(io::ErrorKind::InvalidData, reason)))
+    }
+
+    /// Copies the object read from `src` to `out` as received, compressed or not,
+    /// and returns its uncompressed bytes.
+    async fn copy_object(&self, mut src: P::Reader, out: &mut BufWriter<AtomicWriter>) -> io::Result<Bytes> {
+        let compressed = src.fill_buf().await?.starts_with(&ZSTD_MAGIC_BYTES);
+        if !compressed {
+            let mut buf = self.buf_pool.get();
+            let mut writer = InspectWriter::new(out, |chunk| {
+                buf.extend_from_slice(chunk);
+            });
+            tokio::io::copy_buf(&mut src, &mut writer).await?;
+            writer.flush().await?;
+            return Ok(buf.split().freeze());
+        }
+
+        // Send all received chunks to a separate task that decompresses them.
+        let (mut zstd, tx) = zstd_reader()?;
+        let buf_pool = self.buf_pool.clone();
+        let decompressor = tokio::spawn(async move {
+            let mut buf = buf_pool.get();
+            tokio::io::copy_buf(&mut zstd, &mut AsyncBufWriter(&mut buf)).await?;
+            Ok::<_, io::Error>(buf.split().freeze())
+        });
+
+        let mut buf = self.buf_pool.get();
+        let mut writer = InspectWriter::new(out, |chunk| {
+            buf.extend_from_slice(chunk);
+            tx.send(buf.split().freeze()).ok();
+        });
+        tokio::io::copy_buf(&mut src, &mut writer).await?;
+        writer.flush().await?;
+
+        drop(tx);
+        decompressor.await.unwrap()
     }
 
     async fn fetch_blob(&self, hash: BlobHash) -> Result<()> {

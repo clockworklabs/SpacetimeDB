@@ -285,6 +285,10 @@ impl SnapshotObjectsPath {
     pub fn blobs(&self) -> SnapshotBlobsPath {
         SnapshotBlobsPath(self.0.join("blobs"))
     }
+
+    pub fn indexes(&self) -> SnapshotIndexesPath {
+        SnapshotIndexesPath(self.0.join("indexes"))
+    }
 }
 path_type! {
     /// The pages directory within a [SnapshotObjectsPath]
@@ -296,6 +300,12 @@ path_type! {
     /// The blobs directory within a [SnapshotObjectsPath]
     /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/objects/blobs`
     SnapshotBlobsPath: dir
+}
+
+path_type! {
+    /// The index pages directory within a [SnapshotObjectsPath]
+    /// `{data-dir}/replica/$replica_id/snapshots/$tx_offset.snapshot_dir/objects/indexes`
+    SnapshotIndexesPath: dir
 }
 
 path_type! {

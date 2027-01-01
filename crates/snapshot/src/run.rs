@@ -72,7 +72,7 @@ const CHILD_HASH_SIZE: u32 = 4 + IndexPageHash::SIZE as u32;
 ///
 /// Every directory page has at least two children, so level `n` has at most `2^-n` as many pages
 /// as the leaves, and 64 levels would need more than `u64::MAX` leaves.
-const LEVELS_MAX: u32 = 64;
+pub const LEVELS_MAX: u32 = 64;
 
 /// The encoded size of a page holding `items_count` items of `items_bytes` total bytes.
 fn page_size(items_count: u32, items_bytes: u32) -> u64 {
@@ -392,6 +392,20 @@ fn read_verified<E>(
         });
     }
     Ok(bytes)
+}
+
+/// Returns the pages the encoded page `bytes` points to, in order: none for a leaf.
+///
+/// The caller checks `bytes` against the page's hash first.
+pub fn child_pages(bytes: &[u8]) -> Result<Vec<IndexPageHash>, String> {
+    let page = decode_page(bytes)?;
+    if page.is_leaf {
+        return Ok(Vec::new());
+    }
+    page.items
+        .iter()
+        .map(|item| split_child(item).map(|(_, hash)| hash))
+        .collect()
 }
 
 /// Calls `visit` on the hash and bytes of every page of the run rooted at `root`,

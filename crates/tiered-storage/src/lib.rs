@@ -12,7 +12,9 @@ use spacetimedb_table::tiered::metrics::{DiskOperation, Metrics};
 use spacetimedb_table::{
     blob_store::BlobHash,
     page_pool::PagePool,
-    tiered::{Object, ObjectBytes, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, RemoveObject},
+    tiered::{
+        IndexPageHash, Object, ObjectBytes, ObjectKey, ObjectMetadata, ObjectStore, ObjectStoreError, RemoveObject,
+    },
 };
 
 #[derive(Debug)]
@@ -100,6 +102,10 @@ impl DiskStorage {
                 let computed = BlobHash::hash_from_bytes(&bytes).into();
                 (computed, expected.into())
             }
+            ObjectKey::Index(expected) => {
+                let computed = IndexPageHash::hash_from_bytes(&bytes).into();
+                (computed, expected.into())
+            }
         };
 
         if computed != expected {
@@ -113,6 +119,9 @@ impl DiskStorage {
         match key {
             ObjectKey::Page(hash) => self.pages.file_path(hash.as_bytes()),
             ObjectKey::Blob(hash) => self.blobs.file_path(hash.as_bytes()),
+            ObjectKey::Index(hash) => {
+                unreachable!("index page {hash:?} in tiered storage: index pages are snapshot objects only")
+            }
         }
     }
 }
@@ -134,6 +143,9 @@ impl ObjectStore for DiskStorage {
             let raw = match key {
                 ObjectKey::Page(hash) => self.pages.read_entry(hash.as_bytes()),
                 ObjectKey::Blob(hash) => self.blobs.read_entry(hash.as_bytes()),
+                ObjectKey::Index(hash) => {
+                    unreachable!("index page {hash:?} in tiered storage: index pages are snapshot objects only")
+                }
             };
             let bytes = raw.map(ObjectBytes::from).map_or_else(none_if_not_found, ok_some)?;
             let len = bytes.as_ref().map_or(0, |bytes| bytes.len() as u64);

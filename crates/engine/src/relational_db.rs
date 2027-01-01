@@ -4319,7 +4319,7 @@ mod tests {
             let (manifest, compress) = Snapshot::read_from_file(&snapshot_dir.snapshot_file(last_compress))?;
             assert!(compress.is_compressed());
             let snapshot = manifest.into_writable(&snapshot_dir)?;
-            for path in snapshot.file_paths() {
+            for path in snapshot.file_paths()? {
                 match path.metadata()?.nlink() {
                     0 => hard_linked_off += 1,
                     _ => hard_linked_on += 1,
