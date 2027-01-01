@@ -120,6 +120,10 @@ public class SpacetimeManager : MonoBehaviour
 
 **Thread safety**: `FrameTick()` processes messages on the calling thread (the main thread in Unity). Do NOT call it from a background thread. Do NOT access `conn.Db` from background threads.
 
+## Connection Metrics
+
+Read `stats.Network` on the connection after a ping reply. It is null before the first reply. Disabling periodic pings does not prevent an explicit `Ping()` from updating the stats.
+
 ## Automatic Reconnect
 
 Add `.WithAutomaticReconnect()` to the builder to recover an established connection after an outage. In the singleton above, create subscriptions in `OnConnected` or move them after `Build()`: `OnConnected` runs only on the first successful connection. Successful automatic reconnects invoke `OnAutomaticReconnect` before subscription replay; use it for recovery-specific work such as saving a refreshed token. Keep calling `FrameTick()` during outages, or use `SpacetimeDBNetworkManager`, which also ticks reconnecting connections. Do not gate ticking on `IsActive`.
@@ -192,6 +196,8 @@ SpacetimeManager.Instance.Connection.Reducers.OnSendMessage += (ReducerEventCont
 ---
 
 ## Reading the Client Cache
+
+On primary keys and unique indexes, use `TryFind(key, out var row)` when you need the row and `Contains(key)` when you only need to know whether it is cached. A miss does not prove the row is absent on the server.
 
 ```csharp
 // Find by primary key

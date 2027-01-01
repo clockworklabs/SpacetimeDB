@@ -1277,6 +1277,8 @@ See [the quickstart](../../00100-intro/00200-quickstarts/00600-c-sharp.md) for e
 
 For each unique constraint on a table, its table handle has a property which is a unique index handle and whose name is the unique column name. This unique index handle has a method `.Find(Column value)`. If a `Row` with `value` in the unique column is resident in the client cache, `.Find` returns it. Otherwise it returns null.
 
+Primary keys and other unique indexes also expose `TryFind(value, out var row)` and `Contains(value)`. Read `row` only when `TryFind` returns true. Use `Contains` if you only need to check membership. Both methods check the local cache, not the server.
+
 #### Example
 
 Given the following module-side `User` definition:

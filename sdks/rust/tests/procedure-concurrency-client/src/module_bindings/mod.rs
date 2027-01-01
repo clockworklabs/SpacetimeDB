@@ -417,8 +417,8 @@ impl DbConnection {
 
     /// A snapshot of this connection's network statistics, measured by periodically pinging the server.
     ///
-    /// Returns `None` until the first Pong arrives, after the connection closes,
-    /// and always when pinging is disabled with [`__sdk::DbConnectionBuilder::with_ping_interval`].
+    /// Returns `None` until the first Pong arrives and after the connection closes.
+    /// Replies to explicit `ping()` calls count even when periodic pings are disabled.
     pub fn network_stats(&self) -> Option<__sdk::NetworkStats> {
         self.imp.network_stats()
     }

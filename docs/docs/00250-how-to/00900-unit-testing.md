@@ -62,6 +62,8 @@ export default defineConfig({
 
 The plugin also configures the installed `spacetimedb` package to pass through Vitest's transforms. The package includes the test datastore's WebAssembly runtime; you do not need to compile it yourself.
 
+The TypeScript harness does not currently supply namespaced `ctx.as` / `tx.as` helper contexts for mounted submodules. Test integrations that use those contexts against a running database.
+
 ### Define the module
 
 For a standalone example, put this in `src/index.ts`. In an existing module, keep your own schema and reducers instead.
@@ -324,6 +326,8 @@ The rest of this guide shows fragments rather than whole files. Code marked `// 
 ### Create a test project
 
 Use .NET 10 and a separate test project referencing `SpacetimeDB.Testing`, at exactly the same version as your module's `SpacetimeDB.Runtime` package. These examples use xUnit. No server, Rust compiler, or WASI workload is needed.
+
+The testing package includes native datastore libraries for Linux x64/ARM64 (glibc 2.35 or later) and Windows x64. macOS is not supported; run C# module tests in a supported Linux environment or Windows. Use a release that publishes matching Testing and Runtime packages.
 
 Keep tests in a sibling project, outside the module directory, so the module's default compile glob does not include test code:
 
@@ -806,7 +810,7 @@ Use `test.db.message.insert(...)`, `.iter()`, and `.count()`, with the same acce
 Use `test.db.message().insert(...)`, `.iter()`, and `.count()`, with the same accessors as `ctx.db`. Import the `spacetimedb::Table` trait.
 
 Create a new `TestContext` for each test: `TestContext::clone()` shares the existing database.
-To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test.
+To reuse a seeded fixture, call `TestContext::fork()` for an independent copy or capture a shareable template with `TestContext::template()` and fork it in each test. Forks copy committed rows, indexes, sequence progress, identity, clock, RNG progress, and environment values; later changes are independent. Templates retain the state captured when created. Both operations return an error while a mutable transaction is open, so call them outside `with_reducer_tx` / `with_tx`. Configure procedure hooks and HTTP responders on each procedure context; scheduled rows still need explicit calls.
 
 </TabItem>
 <TabItem value="csharp" label="C#">

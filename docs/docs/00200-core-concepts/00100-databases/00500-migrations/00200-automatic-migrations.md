@@ -25,6 +25,10 @@ The following changes are always allowed and will not break existing clients:
 - **Adding new reducers.**
 - **Removing `Unique` constraints.**
 
+:::note Older bindings and newer SDKs
+TypeScript and C# SDKs containing the [row-boundary decoding fix](https://github.com/clockworklabs/SpacetimeDB/pull/6091) can read rows with appended columns using bindings generated from the older schema: they skip the trailing fields they do not know. Older SDK versions may fail to decode those rows; keeping old bindings is not the same as keeping an old SDK. Regenerate bindings to access the new fields. Removing, reordering, or changing the types of existing columns is not covered by this compatibility.
+:::
+
 ## Changing a table's cache policy
 
 To change which storage tiers an existing table can use, update its [cache policy](../../00300-tables/00700-storage-and-cache-policies.md) in your module and republish. For a database named `my-database` on Maincloud, use:
@@ -70,6 +74,8 @@ The following changes cannot be performed with automatic migration and will caus
 
 ## Working with Forbidden Changes
 
+`--break-clients` only approves a plan that can already be executed; it does not make an unsupported schema transformation possible.
+
 If you need to make changes that aren't supported by automatic migration, you have two options:
 
 - [Manual Migrations](./00250-manual-migrations.md) let a Rust module copy the data of the affected tables into the new schema when it is published. Use `spacetime migrate generate` to write the migration.
@@ -110,14 +116,3 @@ During automatic migrations, active client connections are maintained and subscr
 - Some migrations, such as removing a table, disconnect active clients so they reconnect against the new schema
 - New module versions may remove or change reducers, causing runtime errors for clients calling those reducers
 - Clients won't automatically know about schema changes - you may need to regenerate and update client bindings
-
-## Future Improvements
-
-The SpacetimeDB team is working on enhanced migration capabilities, including:
-
-- Support for more complex schema transformations
-- Data migration scripts for table modifications
-- Better tooling for previewing migration impacts
-- Automatic client compatibility checking
-
-Check the [SpacetimeDB documentation](https://spacetimedb.com/docs) and [GitHub repository](https://github.com/clockworklabs/SpacetimeDB) for the latest migration features and capabilities.

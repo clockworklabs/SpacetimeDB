@@ -439,8 +439,8 @@ export class DbConnectionImpl<RemoteModule extends UntypedRemoteModule>
    * Network statistics for this connection, measured by periodically pinging
    * the server.
    *
-   * `undefined` until the first Pong arrives, after the connection closes, and
-   * always when pinging is disabled with `withPingInterval(0)`. Each access
+   * `undefined` until the first Pong arrives and after the connection closes.
+   * Replies to explicit `ping()` calls count even with `withPingInterval(0)`. Each access
    * returns a fresh, frozen snapshot. Durations are in milliseconds.
    * `serverNow` estimates the server's current time on the same clock as a
    * reducer's `ctx.timestamp`; it adjusts gradually and never goes backwards.

@@ -48,6 +48,10 @@ var conn = DbConnection.Builder()
 
 Compression options are `Compression.Brotli`, `Compression.Gzip`, and `Compression.None`. The SDK uses Brotli when `WithCompression` is omitted.
 
+## Connection Metrics
+
+Read `stats.Network` on the connection after a ping reply. It is null before the first reply. Disabling periodic pings does not prevent an explicit `Ping()` from updating the stats.
+
 ## Automatic Reconnect and Token Refresh
 
 Automatic reconnect is opt-in: add `.WithAutomaticReconnect()` to the builder. Initial connection failures do not retry. After an established connection is lost, the SDK retries with exponential backoff and jitter from `MinDelay` (default 1 s) up to `MaxDelay` (default 30 s); tune them with `.WithAutomaticReconnect(new AutomaticReconnectOptions { MinDelay = ..., MaxDelay = ... })`. Values below the 500 ms and 1 s floors are raised with a warning, so that retrying clients cannot overwhelm the database. `Disconnect()` permanently stops recovery.
@@ -142,6 +146,8 @@ conn.Db.Player.OnUpdate += (EventContext ctx, Player oldPlayer, Player newPlayer
 ```
 
 ## Reading the Client Cache
+
+On primary keys and unique indexes, use `TryFind(key, out var row)` when you need the row and `Contains(key)` when you only need to know whether it is cached. A miss does not prove the row is absent on the server.
 
 ```csharp
 // Find by primary key

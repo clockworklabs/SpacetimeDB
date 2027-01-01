@@ -167,6 +167,8 @@ const user = table(
 Use the full `SpacetimeDB.Index.BTree` or `SpacetimeDB.Index.Direct` name to avoid a conflict with `System.Index`. For table-level B-tree indexes, use an array such as `Columns = new[] { nameof(Col) }` or `Columns = new[] { "Col1", "Col2" }`.
 :::
 
+A single-column `[SpacetimeDB.Index.BTree]` on a `[Unique]` or `[PrimaryKey]` column is now that column's **unique index**, not an additional non-unique index. Only the declared index accessor remains, with `Find`, `TryFind`, `Contains`, `Update`, and `Delete`, not `Filter`. Use `TryFind(key, out var row)` to get the row if it exists, or `Contains(key)` if you only need to check existence. For example, if you declare `Accessor = "ById"` for the `Id` primary key below, use `ctx.Db.User.ById.Find(id)`, not `ctx.Db.User.Id.Find(id)` or `ctx.Db.User.ById.Filter(id)`. When updating an existing module, adjust those calls or remove the redundant index declaration to keep the column-named accessor. Indexes on non-unique columns, such as `Name` and `Age` below, still support `Filter`.
+
 ```csharp
 [SpacetimeDB.Table(Accessor = "User", Public = true)]
 public partial struct User
