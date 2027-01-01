@@ -282,6 +282,40 @@ namespace SpacetimeDB
             );
     }
 
+    internal readonly struct DirectIndexRowCols
+    {
+        public readonly global::SpacetimeDB.Col<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    internal readonly struct DirectIndexRowIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowIxCols(string tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    public readonly partial struct QueryBuilder
+    {
+        internal global::SpacetimeDB.Table<
+            global::DirectIndexRow,
+            DirectIndexRowCols,
+            DirectIndexRowIxCols
+        > DirectIndexRow() =>
+            new(
+                "DirectIndexRow",
+                new DirectIndexRowCols("DirectIndexRow"),
+                new DirectIndexRowIxCols("DirectIndexRow")
+            );
+    }
+
     public readonly struct MultiTable1Cols
     {
         public readonly global::SpacetimeDB.Col<global::MultiTableRow, string> Name;
@@ -987,6 +1021,10 @@ namespace SpacetimeDB
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.ClassRowTable.__GetInstance(
                 global::SpacetimeDB.Internal.Module.GetInstanceId(db)
             );
+        internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow DirectIndexRow =>
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow.__GetInstance(
+                global::SpacetimeDB.Internal.Module.GetInstanceId(db)
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1.__GetInstance(
                 global::SpacetimeDB.Internal.Module.GetInstanceId(db)
@@ -1227,6 +1265,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.ClassRowTable.__GetInstance(
                     __instanceId
                 );
+            internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow DirectIndexRow =>
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow.__GetInstance(
+                    __instanceId
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1.__GetInstance(
                     __instanceId
@@ -1288,6 +1330,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.ClassRowTableReadOnly ClassRowTable =>
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.ClassRowTableReadOnly.__GetInstance(
+                    __instanceId
+                );
+            internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly.__GetInstance(
                     __instanceId
                 );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
@@ -1359,6 +1405,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.ClassRowTable.__GetInstance(
                     global::SpacetimeDB.Internal.Module.GetInstanceId(db)
                 );
+            internal global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow DirectIndexRow =>
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow.__GetInstance(
+                    global::SpacetimeDB.Internal.Module.GetInstanceId(db)
+                );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1 MultiTable1 =>
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.MultiTable1.__GetInstance(
                     global::SpacetimeDB.Internal.Module.GetInstanceId(db)
@@ -1416,6 +1466,10 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.ClassRowTableReadOnly ClassRowTable =>
                 global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.ClassRowTableReadOnly.__GetInstance(
+                    global::SpacetimeDB.Internal.Module.GetInstanceId(db)
+                );
+            internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly.__GetInstance(
                     global::SpacetimeDB.Internal.Module.GetInstanceId(db)
                 );
             public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
@@ -1918,6 +1972,80 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C
                 ClassRowTableCols,
                 ClassRowTableIxCols
             > ClassRowTable() => new AssemblyDescriptor.Queries(from).ClassRowTable();
+        }
+    }
+
+    internal readonly struct DirectIndexRowCols
+    {
+        public readonly global::SpacetimeDB.Col<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.Col<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    internal readonly struct DirectIndexRowIxCols
+    {
+        public readonly global::SpacetimeDB.IxCol<global::DirectIndexRow, uint> Id;
+
+        internal DirectIndexRowIxCols(global::SpacetimeDB.SqlTableName tableName)
+        {
+            Id = new global::SpacetimeDB.IxCol<global::DirectIndexRow, uint>(tableName, "Id");
+        }
+    }
+
+    public static partial class AssemblyDescriptor
+    {
+        private static global::SpacetimeDB.SqlTableName?[] DirectIndexRowSqlNames =>
+            field ??= new global::SpacetimeDB.SqlTableName?[
+                global::SpacetimeDB.Internal.Module.InstanceCount
+            ];
+
+        private static global::SpacetimeDB.SqlTableName DirectIndexRowSqlName(int contextInstance)
+        {
+            var names = DirectIndexRowSqlNames;
+            if (names[contextInstance] is { } name)
+            {
+                return name;
+            }
+            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
+                contextInstance,
+                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+            );
+            var resolvedName = names[instanceId] ??=
+                global::SpacetimeDB.Internal.Module.ResolveSqlName(instanceId, "DirectIndexRow");
+            names[contextInstance] = resolvedName;
+            return resolvedName;
+        }
+
+        public readonly partial struct Queries
+        {
+            internal global::SpacetimeDB.Table<
+                global::DirectIndexRow,
+                DirectIndexRowCols,
+                DirectIndexRowIxCols
+            > DirectIndexRow()
+            {
+                var tableName = DirectIndexRowSqlName(__instanceId);
+                return new(
+                    tableName,
+                    new DirectIndexRowCols(tableName),
+                    new DirectIndexRowIxCols(tableName)
+                );
+            }
+        }
+    }
+
+    public static partial class QueryTableExtensions
+    {
+        extension(global::SpacetimeDB.QueryBuilder from)
+        {
+            internal global::SpacetimeDB.Table<
+                global::DirectIndexRow,
+                DirectIndexRowCols,
+                DirectIndexRowIxCols
+            > DirectIndexRow() => new AssemblyDescriptor.Queries(from).DirectIndexRow();
         }
     }
 
@@ -3652,6 +3780,163 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles
         }
 
         public IdUniqueIndex Id => __state.__index_Id ??= new(__state.InstanceId, __state);
+    }
+
+    internal readonly struct DirectIndexRow
+        : global::SpacetimeDB.Internal.ITableView<DirectIndexRow, global::DirectIndexRow>
+    {
+        private sealed class __InstanceState(int instanceId)
+            : global::SpacetimeDB.Internal.TableHandle(
+                global::SpacetimeDB.Internal.Module.ResolveName(instanceId, "DirectIndexRow")
+            )
+        {
+            internal readonly int InstanceId = instanceId;
+            internal IdUniqueIndex? __index_Id;
+        }
+
+        private static readonly __InstanceState?[] __instances = new __InstanceState?[
+            global::SpacetimeDB.Internal.Module.InstanceCount
+        ];
+        private readonly __InstanceState __state;
+
+        static DirectIndexRow() { }
+
+        public DirectIndexRow()
+            : this(__GetInstance(0).__state) { }
+
+        private DirectIndexRow(__InstanceState state)
+        {
+            __state = state;
+        }
+
+        [global::System.Runtime.CompilerServices.MethodImpl(
+            global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
+        public static DirectIndexRow __GetInstance(int contextInstance) =>
+            new(__instances[contextInstance] ??= __CreateInstance(contextInstance));
+
+        private static __InstanceState __CreateInstance(int contextInstance)
+        {
+            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
+                contextInstance,
+                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+            );
+            return __instances[instanceId] ??= new(instanceId);
+        }
+
+        public static global::DirectIndexRow ReadGenFields(
+            System.IO.BinaryReader reader,
+            global::DirectIndexRow row
+        )
+        {
+            return row;
+        }
+
+        public static SpacetimeDB.Internal.RawTableDefV10 MakeTableDesc(
+            SpacetimeDB.BSATN.ITypeRegistrar registrar
+        ) =>
+            new(
+                SourceName: nameof(DirectIndexRow),
+                ProductTypeRef: (uint)
+                    new global::DirectIndexRow.BSATN().GetAlgebraicType(registrar).Ref_,
+                PrimaryKey: [0],
+                Indexes:
+                [
+                    new(
+                        SourceName: "DirectIndexRow_Id_idx_direct",
+                        AccessorName: "Id",
+                        Algorithm: new SpacetimeDB.Internal.RawIndexAlgorithm.Direct(0)
+                    ),
+                ],
+                Constraints:
+                [
+                    global::SpacetimeDB.Internal.ITableView<
+                        DirectIndexRow,
+                        global::DirectIndexRow
+                    >.MakeUniqueConstraint(0),
+                ],
+                Sequences: [],
+                TableType: SpacetimeDB.Internal.TableType.User,
+                TableAccess: SpacetimeDB.Internal.TableAccess.Private,
+                DefaultValues: [],
+                IsEvent: false
+            );
+
+        public static SpacetimeDB.Internal.RawScheduleDefV10? MakeScheduleDesc() => null;
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count =>
+            global::SpacetimeDB.Internal.ITableView<DirectIndexRow, global::DirectIndexRow>.DoCount(
+                __state
+            );
+
+        public IEnumerable<global::DirectIndexRow> Iter() =>
+            global::SpacetimeDB.Internal.ITableView<DirectIndexRow, global::DirectIndexRow>.DoIter(
+                __state
+            );
+
+        public global::DirectIndexRow Insert(global::DirectIndexRow row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoInsert(row, __state);
+
+        public bool Delete(global::DirectIndexRow row) =>
+            global::SpacetimeDB.Internal.ITableView<
+                DirectIndexRow,
+                global::DirectIndexRow
+            >.DoDelete(row, __state);
+
+        public ulong Clear() =>
+            global::SpacetimeDB.Internal.ITableView<DirectIndexRow, global::DirectIndexRow>.DoClear(
+                __state
+            );
+
+        internal sealed class IdUniqueIndex
+            : global::SpacetimeDB.Internal.UniqueIndex<
+                DirectIndexRow,
+                global::DirectIndexRow,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            private readonly global::SpacetimeDB.Internal.TableHandle __table;
+
+            internal IdUniqueIndex(int instanceId, global::SpacetimeDB.Internal.TableHandle table)
+                : base(
+                    global::SpacetimeDB.Internal.Module.ResolveName(
+                        instanceId,
+                        "DirectIndexRow_Id_idx_direct"
+                    )
+                )
+            {
+                __table = table;
+            }
+
+            // Important: don't move this to the base class.
+            // C# generics don't play well with nullable types and can't accept both struct-type-based and class-type-based
+            // `globalName` in one generic definition, leading to buggy `Row?` expansion for either one or another.
+            public global::DirectIndexRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::DirectIndexRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+
+            public global::DirectIndexRow Update(global::DirectIndexRow row) =>
+                DoUpdate(row, __table);
+        }
+
+        internal IdUniqueIndex Id => __state.__index_Id ??= new(__state.InstanceId, __state);
     }
 
     public readonly struct MultiTable1
@@ -5704,6 +5989,77 @@ namespace SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles
         public IdIndex Id => __Id ??= new(__instanceId);
     }
 
+    internal sealed class DirectIndexRowReadOnly
+        : global::SpacetimeDB.Internal.ReadOnlyTableView<global::DirectIndexRow>
+    {
+        private static readonly DirectIndexRowReadOnly?[] __instances = new DirectIndexRowReadOnly?[
+            global::SpacetimeDB.Internal.Module.InstanceCount
+        ];
+        private readonly int __instanceId;
+
+        static DirectIndexRowReadOnly() { }
+
+        [global::System.Runtime.CompilerServices.MethodImpl(
+            global::System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
+        public static DirectIndexRowReadOnly __GetInstance(int contextInstance) =>
+            __instances[contextInstance] ??= __CreateInstance(contextInstance);
+
+        private static DirectIndexRowReadOnly __CreateInstance(int contextInstance)
+        {
+            var instanceId = global::SpacetimeDB.Internal.Module.ResolveInstance(
+                contextInstance,
+                "server, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null"
+            );
+            return __instances[instanceId] ??= new(instanceId);
+        }
+
+        internal DirectIndexRowReadOnly(int instanceId)
+            : base(global::SpacetimeDB.Internal.Module.ResolveName(instanceId, "DirectIndexRow"))
+        {
+            __instanceId = instanceId;
+        }
+
+        /// <summary>
+        /// Returns the number of rows in this table.
+        ///
+        /// This reads datastore metadata, so it runs in constant time.
+        /// It also takes into account modifications by the current transaction.
+        /// </summary>
+        public ulong Count => DoCount();
+
+        public sealed class IdIndex
+            : global::SpacetimeDB.Internal.ReadOnlyUniqueIndex<
+                global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly,
+                global::DirectIndexRow,
+                uint,
+                SpacetimeDB.BSATN.U32
+            >
+        {
+            internal IdIndex(int instanceId)
+                : base(
+                    global::SpacetimeDB.Internal.Module.ResolveName(
+                        instanceId,
+                        "DirectIndexRow_Id_idx_direct"
+                    )
+                ) { }
+
+            public global::DirectIndexRow? Find(uint key) => FindSingle(key);
+
+            public bool TryFind(uint key, out global::DirectIndexRow row)
+            {
+                var found = FindSingle(key);
+                row = found.GetValueOrDefault();
+                return found.HasValue;
+            }
+
+            public bool Contains(uint key) => FindSingle(key) is not null;
+        }
+
+        private IdIndex? __Id;
+        public IdIndex Id => __Id ??= new(__instanceId);
+    }
+
     public sealed class MultiTable1ReadOnly
         : global::SpacetimeDB.Internal.ReadOnlyTableView<global::MultiTableRow>
     {
@@ -6409,6 +6765,10 @@ namespace SpacetimeDB.Internal
             global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.ClassRowTableReadOnly.__GetInstance(
                 global::SpacetimeDB.Internal.Module.GetInstanceId(db)
             );
+        internal global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly DirectIndexRow =>
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.DirectIndexRowReadOnly.__GetInstance(
+                global::SpacetimeDB.Internal.Module.GetInstanceId(db)
+            );
         public global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly MultiTable1 =>
             global::SpacetimeDB.Generated.server_D513E4815F57969C.ViewHandles.MultiTable1ReadOnly.__GetInstance(
                 global::SpacetimeDB.Internal.Module.GetInstanceId(db)
@@ -6813,6 +7173,10 @@ static class ModuleRegistration
         builder.RegisterTable<
             global::ClassRowTable,
             global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.ClassRowTable
+        >();
+        builder.RegisterTable<
+            global::DirectIndexRow,
+            global::SpacetimeDB.Generated.server_D513E4815F57969C.TableHandles.DirectIndexRow
         >();
         builder.RegisterTable<
             global::MultiTableRow,
