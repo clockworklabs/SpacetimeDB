@@ -4,8 +4,8 @@ use crate::{
     page,
     tiered::{
         BlobError, BlobHandle, BlobReadSet, BlobSet, DiskPinnedBlobHandle, DiskPinnedPageHandle, EvictionError,
-        EvictionPolicy, ObjectStoreError, PageBorrow, PageError, PageHandle, PageManager, PageRef, PageSet,
-        PreparedCommit, ReservedPage,
+        EvictionPolicy, IndexPageHash, ObjectStoreError, PageBorrow, PageError, PageHandle, PageManager, PageRef,
+        PageSet, PreparedCommit, ReservedPage,
     },
     var_len::VarLenMembers as _,
 };
@@ -157,6 +157,29 @@ pub struct Table {
     ///
     /// The value stored here determines whether referenced blobs get pinned into memory.
     eviction_policy: EvictionPolicy,
+    /// Counts the changes to this table's rows: inserts, deletes, in-place writes, clears,
+    /// and installing pages from a snapshot.
+    ///
+    /// A row change changes the entries of every index and of the pointer map,
+    /// so it invalidates every [`UnmodifiedRun`] recorded before it.
+    row_changes: u64,
+    /// For each index, a run that held exactly its entries when it was recorded.
+    unmodified_index_runs: BTreeMap<IndexId, UnmodifiedRun>,
+    /// A run that held exactly the pointer map's entries when it was recorded.
+    unmodified_pointer_map_run: Option<UnmodifiedRun>,
+}
+
+/// A sorted run, persisted by a snapshot, that held exactly the entries of an index or pointer map
+/// when the table's [`Table::row_changes`] was `row_changes`.
+///
+/// It still holds them exactly while the table's rows are unchanged,
+/// and a snapshot can then reuse it instead of writing a new one.
+/// Uniqueness and column type changes leave an index's entries, and so its run, unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct UnmodifiedRun {
+    row_changes: u64,
+    /// The run's root page, or `None` for an empty run.
+    root: Option<IndexPageHash>,
 }
 
 type StaticLayoutInTable = Option<(StaticLayout, StaticBsatnValidator)>;
@@ -308,7 +331,7 @@ impl TableInner {
     }
 }
 
-static_assert_size!(Table, 328);
+static_assert_size!(Table, 408);
 
 impl MemoryUsage for Table {
     fn heap_usage(&self) -> usize {
@@ -324,6 +347,9 @@ impl MemoryUsage for Table {
             is_scheduler,
             is_outbox,
             eviction_policy: _,
+            row_changes,
+            unmodified_index_runs,
+            unmodified_pointer_map_run: _,
         } = self;
         inner.heap_usage()
             + pointer_map.heap_usage()
@@ -333,6 +359,9 @@ impl MemoryUsage for Table {
             + blob_store_bytes.heap_usage()
             + is_scheduler.heap_usage()
             + is_outbox.heap_usage()
+            + row_changes.heap_usage()
+            // Each entry holds a `u64` and an optional 32-byte hash.
+            + unmodified_index_runs.len() * mem::size_of::<(IndexId, UnmodifiedRun)>()
     }
 }
 
@@ -1056,6 +1085,8 @@ impl Table {
     /// - `self.is_row_present(row)` must hold.
     /// - `col_id` must be a valid column, with a primitive integer type, of the row type.
     pub unsafe fn write_gen_val_to_col(&mut self, col_id: ColId, row: &PinnedRow, seq_val: i128) {
+        // Writing into a row changes its content, as an insert or delete does.
+        self.note_row_change();
         let row_ty = self.inner.row_layout.product();
         // SAFETY: Caller promised that `col_id` was a valid column.
         let elem_ty = unsafe { row_ty.elements.get_unchecked(col_id.idx()) };
@@ -1180,6 +1211,7 @@ impl Table {
     fn update_statistics_added_row(&mut self, blob_bytes: BlobNumBytes) {
         self.row_count += 1;
         self.blob_store_bytes += blob_bytes;
+        self.note_row_change();
     }
 
     /// We've removed a row, update the statistics to record this.
@@ -1187,6 +1219,61 @@ impl Table {
     fn update_statistics_deleted_row(&mut self, blob_bytes: BlobNumBytes) {
         self.row_count -= 1;
         self.blob_store_bytes -= blob_bytes;
+        self.note_row_change();
+    }
+
+    /// Records a change to this table's rows, invalidating every [`UnmodifiedRun`].
+    #[inline]
+    fn note_row_change(&mut self) {
+        self.row_changes += 1;
+    }
+
+    /// Returns the root of a run that holds exactly the entries of index `index_id`,
+    /// if one was recorded and the table's rows have not changed since.
+    /// The root is `None` for an empty run.
+    pub fn unmodified_index_run(&self, index_id: IndexId) -> Option<Option<IndexPageHash>> {
+        let run = self.unmodified_index_runs.get(&index_id)?;
+        assert!(run.row_changes <= self.row_changes);
+        (run.row_changes == self.row_changes).then_some(run.root)
+    }
+
+    /// Records that the run rooted at `root` holds exactly the entries of index `index_id`.
+    pub fn set_unmodified_index_run(&mut self, index_id: IndexId, root: Option<IndexPageHash>) {
+        assert!(self.indexes.contains_key(&index_id), "index {index_id} exists");
+        let run = UnmodifiedRun {
+            row_changes: self.row_changes,
+            root,
+        };
+        self.unmodified_index_runs.insert(index_id, run);
+    }
+
+    /// Returns the root of a run that holds exactly the pointer map's entries,
+    /// if the table has a pointer map, one was recorded, and the table's rows have not changed since.
+    /// The root is `None` for an empty run.
+    pub fn unmodified_pointer_map_run(&self) -> Option<Option<IndexPageHash>> {
+        self.pointer_map.as_ref()?;
+        let run = self.unmodified_pointer_map_run?;
+        assert!(run.row_changes <= self.row_changes);
+        (run.row_changes == self.row_changes).then_some(run.root)
+    }
+
+    /// Records that the run rooted at `root` holds exactly the pointer map's entries.
+    pub fn set_unmodified_pointer_map_run(&mut self, root: Option<IndexPageHash>) {
+        assert!(self.pointer_map.is_some(), "the table has a pointer map");
+        self.unmodified_pointer_map_run = Some(UnmodifiedRun {
+            row_changes: self.row_changes,
+            root,
+        });
+    }
+
+    /// Returns the pointer map's entries, as `(row hash, packed row pointer)`, sorted,
+    /// or `None` if the table has no pointer map.
+    pub fn pointer_map_entries(&self) -> Option<Vec<(u64, u64)>> {
+        let pointer_map = self.pointer_map.as_ref()?;
+        let mut entries: Vec<(u64, u64)> = pointer_map.iter().map(|(hash, ptr)| (hash.0, ptr.0)).collect();
+        entries.sort_unstable();
+        assert_eq!(entries.len(), pointer_map.len());
+        Some(entries)
     }
 
     /// Insert row identified by `new` into indices.
@@ -1984,6 +2071,7 @@ impl Table {
         let row_count = self.row_count;
         self.row_count = 0;
         self.blob_store_bytes = BlobNumBytes::default();
+        self.note_row_change();
 
         Ok(row_count)
     }
@@ -2115,6 +2203,8 @@ impl Table {
     pub unsafe fn add_index(&mut self, index_id: IndexId, index: TableIndex) -> Option<PointerMap> {
         let is_unique = index.is_unique();
         self.indexes.insert(index_id, index);
+        // A run recorded for an earlier index with the same ID does not hold this one's entries.
+        self.unmodified_index_runs.remove(&index_id);
 
         // Remove the pointer map, if any.
         if is_unique {
@@ -2146,6 +2236,7 @@ impl Table {
 
         // Commit the changes only if pointer map rebuild was successful.
         let index = self.indexes.remove(&index_id).expect("index existence checked above");
+        self.unmodified_index_runs.remove(&index_id);
         if let Some(pointer_map) = pointer_map {
             self.pointer_map = Some(pointer_map);
         }
@@ -2159,6 +2250,7 @@ impl Table {
     // same pointer map (or none) as before.
     pub fn rollback_add_index(&mut self, index_id: IndexId, pointer_map: Option<PointerMap>) -> Option<TableIndex> {
         let index = self.indexes.remove(&index_id)?;
+        self.unmodified_index_runs.remove(&index_id);
         // Only adding a unique index takes the pointer map. Undoing a
         // non-unique index addition must preserve the map already present.
         if index.is_unique() {
@@ -2426,6 +2518,7 @@ impl Table {
         self.row_count = row_count;
         self.blob_store_bytes = blob_store_bytes.into();
         self.pointer_map = Some(pointer_map.into_iter().collect());
+        self.note_row_change();
 
         Ok(())
     }
@@ -3399,6 +3492,9 @@ impl Table {
             row_count: 0,
             blob_store_bytes: BlobNumBytes::default(),
             eviction_policy,
+            row_changes: 0,
+            unmodified_index_runs: BTreeMap::new(),
+            unmodified_pointer_map_run: None,
         }
     }
 
@@ -3659,6 +3755,80 @@ pub(crate) mod test {
             page_manager,
             EvictionPolicy::Never,
         )
+    }
+
+    /// Returns a table of `(u64, u64)` rows with a non-unique B-tree index `IndexId(0)` on column 0,
+    /// and so also a pointer map.
+    fn table_with_index() -> (Table, BlobSet) {
+        let ty = ProductType::from([AlgebraicType::U64, AlgebraicType::U64]);
+        let mut table = table(ty.clone());
+        let index = TableIndex::new(&ty, ColList::from(ColId(0)), IndexKind::BTree, false).unwrap();
+        // SAFETY: The index was built for the table's row type.
+        let pointer_map = unsafe { table.add_index(IndexId(0), index) };
+        assert!(pointer_map.is_none(), "a non-unique index keeps the pointer map");
+        (table, BlobSet::new_for_test())
+    }
+
+    #[test]
+    fn row_changes_invalidate_unmodified_runs() {
+        let (mut table, blobs) = table_with_index();
+        let index = IndexId(0);
+        let root = Some(IndexPageHash::hash_from_bytes(b"a run"));
+        assert_eq!(table.unmodified_index_run(index), None);
+        assert_eq!(table.unmodified_pointer_map_run(), None);
+
+        let record = |table: &mut Table| {
+            table.set_unmodified_index_run(index, root);
+            table.set_unmodified_pointer_map_run(None);
+            assert_eq!(table.unmodified_index_run(index), Some(root));
+            assert_eq!(table.unmodified_pointer_map_run(), Some(None));
+        };
+        let assert_invalidated = |table: &Table| {
+            assert_eq!(table.unmodified_index_run(index), None);
+            assert_eq!(table.unmodified_pointer_map_run(), None);
+        };
+
+        record(&mut table);
+        table.insert(&blobs, &product![1u64, 2u64]).unwrap();
+        assert_invalidated(&table);
+
+        record(&mut table);
+        assert!(table.delete_equal_row(&blobs, &product![1u64, 2u64]).unwrap().is_some());
+        assert_invalidated(&table);
+
+        table.insert(&blobs, &product![3u64, 4u64]).unwrap();
+        record(&mut table);
+        assert_eq!(table.clear(&blobs).unwrap(), 1);
+        assert_invalidated(&table);
+
+        // Recording again after a change makes the runs valid again.
+        record(&mut table);
+    }
+
+    #[test]
+    fn replacing_an_index_forgets_its_run() {
+        let (mut table, blobs) = table_with_index();
+        let index = IndexId(0);
+        table.set_unmodified_index_run(index, None);
+        assert_eq!(table.unmodified_index_run(index), Some(None));
+
+        table.delete_index(&blobs, index, None).unwrap().unwrap();
+        let ty = ProductType::from([AlgebraicType::U64, AlgebraicType::U64]);
+        let other = TableIndex::new(&ty, ColList::from(ColId(1)), IndexKind::BTree, false).unwrap();
+        // SAFETY: The index was built for the table's row type.
+        unsafe { table.add_index(index, other) };
+        assert_eq!(table.unmodified_index_run(index), None);
+    }
+
+    #[test]
+    fn pointer_map_entries_are_sorted() {
+        let (mut table, blobs) = table_with_index();
+        for i in 0..50u64 {
+            table.insert(&blobs, &product![i, i * 7]).unwrap();
+        }
+        let entries = table.pointer_map_entries().unwrap();
+        assert_eq!(entries.len(), 50);
+        assert!(entries.is_sorted());
     }
 
     #[test]
