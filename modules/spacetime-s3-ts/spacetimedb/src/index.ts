@@ -75,7 +75,7 @@ function procedure(ctx: Context) {
   )
     throw new Error('Invalid fault-test environment');
   const origin = `https://${ctx.env.S3_BUCKET}.s3.${ctx.env.S3_REGION}.amazonaws.com`;
-  const http: Context['http'] = {
+  const http: Pick<Context['http'], 'fetch'> = {
     fetch(url, options) {
       const target = String(url);
       if (!target.startsWith(`${origin}/`))
