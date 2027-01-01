@@ -16,6 +16,7 @@ mod standalone {
     mod detect_wasm_bindgen;
     mod file_storage;
     mod http_egress;
+    mod http_streaming;
     mod manual_migration;
     mod pg_wire;
     mod restart;

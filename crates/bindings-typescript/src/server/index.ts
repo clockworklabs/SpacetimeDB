@@ -43,6 +43,7 @@ export {
   type RequestInit,
   type ResponseInit,
 } from './http.ts';
+export type { StreamingResponse } from './http_internal.ts';
 export type { HandlerContext, HttpHandlerExport } from './http.ts';
 export { ScheduleAt } from '../lib/schedule_at.ts';
 

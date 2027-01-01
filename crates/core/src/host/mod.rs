@@ -220,4 +220,7 @@ pub enum AbiCall {
     ProcedureCommitMutTransaction,
     ProcedureAbortMutTransaction,
     ProcedureHttpRequest,
+    ProcedureHttpStreamOpen,
+    ProcedureHttpStreamRead,
+    ProcedureHttpStreamClose,
 }

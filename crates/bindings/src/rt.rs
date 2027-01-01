@@ -1690,7 +1690,7 @@ pub(crate) fn read_bytes_source_into(source: BytesSource, buf: &mut Vec<u8>) {
             _ => unreachable!(),
         }
     };
-    buf.reserve(buf.len().saturating_sub(len as usize));
+    buf.reserve(len as usize);
 
     // Because we've reserved space in our buffer already, this loop should be unnecessary.
     // We expect the first call to `bytes_source_read` to always return `-1`.

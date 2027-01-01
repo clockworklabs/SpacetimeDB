@@ -364,6 +364,7 @@ pub fn err_to_errno(err: NodesError) -> Result<(NonZeroU16, Option<String>), Nod
         NodesError::DecodeRow(_) => errno::BSATN_DECODE_ERROR,
         NodesError::DecodeValue(_) => errno::BSATN_DECODE_ERROR,
         NodesError::TableNotFound => errno::NO_SUCH_TABLE,
+        NodesError::NoSuchHttpStream => errno::NO_SUCH_BYTES,
         NodesError::InvalidEnvironmentKey => errno::HOST_CALL_FAILURE,
         NodesError::EnvironmentSourceLimit => errno::NO_SPACE,
         NodesError::IndexNotFound => errno::NO_SUCH_INDEX,
@@ -458,6 +459,7 @@ macro_rules! abi_funcs {
             "spacetime_10.7"::file_delete,
             "spacetime_10.7"::file_metadata,
             "spacetime_10.7"::file_reference,
+            "spacetime_10.8"::procedure_http_stream_close,
         }
 
         $link_async! {
@@ -466,6 +468,8 @@ macro_rules! abi_funcs {
             "spacetime_10.3"::procedure_commit_mut_tx,
             "spacetime_10.3"::procedure_sleep_until,
             "spacetime_10.3"::procedure_http_request,
+            "spacetime_10.8"::procedure_http_stream_open,
+            "spacetime_10.8"::procedure_http_stream_read,
         }
     };
 }

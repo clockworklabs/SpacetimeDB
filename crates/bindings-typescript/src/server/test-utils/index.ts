@@ -17,6 +17,7 @@ import type { DbView } from '../db_view.ts';
 import {
   Headers,
   type HttpClient,
+  streamingResponse,
   type RequestOptions,
 } from '../http_internal.ts';
 import {
@@ -523,7 +524,7 @@ function makeHttpClient<S extends UntypedSchemaDef>(
   responder: TestHttpResponder<S> | undefined
 ): HttpClient {
   const encoder = new TextEncoder();
-  return freeze({
+  const client = {
     fetch(url: URL | string, init: RequestOptions = {}) {
       if (!responder) {
         throw new Error('no test HTTP responder configured');
@@ -550,5 +551,16 @@ function makeHttpClient<S extends UntypedSchemaDef>(
         version: response.version,
       });
     },
-  });
+    fetchStreaming(url: URL | string, init?: RequestOptions) {
+      const response = client.fetch(url, init);
+      const bytes = response.bytes();
+      const chunks = bytes.length ? [bytes] : [];
+      return streamingResponse(
+        response,
+        () => chunks.pop() ?? null,
+        () => {}
+      );
+    },
+  };
+  return freeze(client);
 }
