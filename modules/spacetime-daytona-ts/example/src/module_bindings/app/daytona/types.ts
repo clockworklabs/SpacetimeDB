@@ -42,7 +42,7 @@ export const Execution = __t.object("Execution", {
   python: __t.bool(),
   cancelRequested: __t.bool(),
   cancelAcknowledged: __t.bool(),
-  commandId: __t.option(__t.string()),
+  remoteId: __t.option(__t.string()),
   get state() {
     return DaytonaExecutionState;
   },

@@ -13,12 +13,6 @@ import {
 export const CanManage = __t.object("CanManage", {});
 export type CanManage = __Infer<typeof CanManage>;
 
-export const CommandOutput = __t.object("CommandOutput", {
-  output: __t.string(),
-  truncated: __t.bool(),
-});
-export type CommandOutput = __Infer<typeof CommandOutput>;
-
 // The tagged union or sum type for the algebraic type `DaytonaExecutionState`.
 export const DaytonaExecutionState = __t.enum("DaytonaExecutionState", {
   Queued: __t.unit(),
@@ -48,6 +42,12 @@ export const DaytonaTick = __t.object("DaytonaTick", {
   scheduledAt: __t.scheduleAt(),
 });
 export type DaytonaTick = __Infer<typeof DaytonaTick>;
+
+export const ExecutionOutput = __t.object("ExecutionOutput", {
+  output: __t.string(),
+  truncated: __t.bool(),
+});
+export type ExecutionOutput = __Infer<typeof ExecutionOutput>;
 
 export const MyExecutions = __t.object("MyExecutions", {});
 export type MyExecutions = __Infer<typeof MyExecutions>;
@@ -85,3 +85,4 @@ export const SandboxStatus = __t.object("SandboxStatus", {
   deleteRequested: __t.bool(),
 });
 export type SandboxStatus = __Infer<typeof SandboxStatus>;
+

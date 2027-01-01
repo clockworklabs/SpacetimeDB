@@ -7,12 +7,13 @@ import { type Infer as __Infer } from "spacetimedb";
 
 // Import all procedure arg schemas
 import * as CreateSandboxProcedure from "../create_sandbox_procedure";
-import * as GetCommandOutputProcedure from "../get_command_output_procedure";
+import * as GetExecutionOutputProcedure from "../get_execution_output_procedure";
 import * as RunPythonProcedure from "../run_python_procedure";
 
 export type CreateSandboxArgs = __Infer<typeof CreateSandboxProcedure.params>;
 export type CreateSandboxResult = __Infer<typeof CreateSandboxProcedure.returnType>;
-export type GetCommandOutputArgs = __Infer<typeof GetCommandOutputProcedure.params>;
-export type GetCommandOutputResult = __Infer<typeof GetCommandOutputProcedure.returnType>;
+export type GetExecutionOutputArgs = __Infer<typeof GetExecutionOutputProcedure.params>;
+export type GetExecutionOutputResult = __Infer<typeof GetExecutionOutputProcedure.returnType>;
 export type RunPythonArgs = __Infer<typeof RunPythonProcedure.params>;
 export type RunPythonResult = __Infer<typeof RunPythonProcedure.returnType>;
+

@@ -115,11 +115,11 @@ export const deleteSandbox = spacetimedb.reducer(
     sandboxes.deleteSandbox(ctx, { owner: owner(ctx), ...args });
   }
 );
-export const getCommandOutput = spacetimedb.procedure(
+export const getExecutionOutput = spacetimedb.procedure(
   { executionId: t.u64() },
-  t.object('CommandOutput', { output: t.string(), truncated: t.bool() }),
+  t.object('ExecutionOutput', { output: t.string(), truncated: t.bool() }),
   (ctx, { executionId }) =>
-    sandboxes.getCommandOutput(ctx, ctx.env.DAYTONA_API_KEY, {
+    sandboxes.getExecutionOutput(ctx, ctx.env.DAYTONA_API_KEY, {
       owner: ctx.withTx(owner),
       executionId,
     })
@@ -154,13 +154,13 @@ export const myExecutions = spacetimedb.view(
     )) {
       if (sandbox.state.tag === 'Deleted') continue;
       for (const run of ctx.db.daytona.execution.sandboxId.filter(sandbox.id)) {
-        const { id, sandboxId, state, error, finishedAt, commandId } = run;
+        const { id, sandboxId, state, error, finishedAt, remoteId } = run;
         rows.push({
           id,
           sandboxId,
           state,
           error,
-          hasOutput: !!finishedAt && !!commandId,
+          hasOutput: !!finishedAt && !!remoteId,
         });
       }
     }
@@ -187,7 +187,7 @@ Subscribe to `mySandboxes` and `myExecutions` in the browser.
 
 1. Call `createSandbox` and wait for that sandbox to become `Ready`.
 2. Call `runCommand` and follow its execution ID in `myExecutions`.
-3. When `hasOutput` is true, call `getCommandOutput` with that ID.
+3. When `hasOutput` is true, call `getExecutionOutput` with that ID.
 4. Call `deleteSandbox` to remove the sandbox and its files.
 
 Use a new request key for each new operation. If the client loses a reply,
@@ -245,7 +245,7 @@ It returns:
   command. The sandbox and its files stay available. If Daytona reports a
   `SIGKILL` and the Stop response was lost, the command shows `Failed` because
   the cause is uncertain.
-- `getCommandOutput(ctx, apiKey, { owner, executionId })` returns
+- `getExecutionOutput(ctx, apiKey, { owner, executionId })` returns
   `{ output, truncated }` for a finished command, read from Daytona. Output is
   limited to 16,384 characters and is not stored in SpacetimeDB, so it is gone
   once the sandbox is deleted.
@@ -279,10 +279,11 @@ It keeps up to 1,000 sandbox rows, including deleted sandboxes. Cleanup removes
 finished commands and deleted sandboxes after 24 hours. After cleanup, a
 reused request key creates a new sandbox or command.
 
-Errors reach the caller as `daytona.*` codes: `invalid_request_key`,
-`invalid_command`, `request_key_conflict`, `sandbox_limit`, `history_full`,
-`sandbox_not_found`, `sandbox_not_ready`, `command_pending`,
-`execution_not_found`, `output_not_ready`, and `scheduler_only`. A failed
+Errors reach the caller as `daytona.*` codes from the exported `errors` object:
+`invalid_request_key`, `invalid_command`, `request_key_conflict`,
+`sandbox_limit`, `history_full`, `sandbox_not_found`, `sandbox_not_ready`,
+`execution_pending`, `execution_not_found`, `output_not_ready`, and
+`scheduler_only`. A failed
 Daytona request reports `daytona.http_<status>`, such as `daytona.http_401` for
 a bad key, or `daytona.transport`, `daytona.invalid_response`,
 `daytona.untrusted_toolbox`, or `daytona.ownership_mismatch`.
@@ -295,7 +296,7 @@ starting the schedule again.
 Package entrypoints:
 
 - `@spacetimedb/daytona/submodule` supplies the submodule's tables.
-- `@spacetimedb/daytona` exports `client`, `daytonaTick`, `sandbox`,
+- `@spacetimedb/daytona` exports `client`, `errors`, `daytonaTick`, `sandbox`,
   `execution`, `sandboxState`, `executionState`, and their types.
 
 ## Testing

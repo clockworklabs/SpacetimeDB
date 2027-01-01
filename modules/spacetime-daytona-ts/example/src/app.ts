@@ -176,7 +176,7 @@ async function loadOutput(id: bigint) {
   loadingOutput = true;
   retry.hidden = true;
   try {
-    const result = await db.procedures.getCommandOutput({ executionId: id });
+    const result = await db.procedures.getExecutionOutput({ executionId: id });
     if (request !== outputRequest) return;
     output.textContent = result.output || '(No output)';
     outputTruncated = result.truncated;

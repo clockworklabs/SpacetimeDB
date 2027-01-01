@@ -40,7 +40,7 @@ import GrantAccessReducer from "./grant_access_reducer";
 
 // Import all procedure arg schemas
 import * as CreateSandboxProcedure from "./create_sandbox_procedure";
-import * as GetCommandOutputProcedure from "./get_command_output_procedure";
+import * as GetExecutionOutputProcedure from "./get_execution_output_procedure";
 import * as RunPythonProcedure from "./run_python_procedure";
 
 // Import all table schema definitions
@@ -85,7 +85,7 @@ const reducersSchema = __reducers(
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
 const proceduresSchema = __procedures(
   __procedureSchema("create_sandbox", CreateSandboxProcedure.params, CreateSandboxProcedure.returnType),
-  __procedureSchema("get_command_output", GetCommandOutputProcedure.params, GetCommandOutputProcedure.returnType),
+  __procedureSchema("get_execution_output", GetExecutionOutputProcedure.params, GetExecutionOutputProcedure.returnType),
   __procedureSchema("run_python", RunPythonProcedure.params, RunPythonProcedure.returnType),
 );
 
@@ -141,3 +141,4 @@ export class DbConnection extends __DbConnectionImpl<typeof REMOTE_MODULE> {
     return new SubscriptionBuilder(this);
   };
 }
+

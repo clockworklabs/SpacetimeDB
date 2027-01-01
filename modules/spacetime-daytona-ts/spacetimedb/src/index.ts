@@ -263,9 +263,9 @@ export const reconcile = db.procedure(t.unit(), ctx => {
 
 export const output = db.procedure(
   { executionId: t.u64(), otherOwner: t.bool() },
-  t.object('CommandOutput', { output: t.string(), truncated: t.bool() }),
+  t.object('ExecutionOutput', { output: t.string(), truncated: t.bool() }),
   (ctx, { executionId, otherOwner }) =>
-    sandbox.getCommandOutput(
+    sandbox.getExecutionOutput(
       {
         sender: ctx.sender,
         databaseIdentity: ctx.databaseIdentity,

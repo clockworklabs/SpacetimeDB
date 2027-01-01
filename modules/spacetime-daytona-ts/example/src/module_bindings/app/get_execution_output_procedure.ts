@@ -11,10 +11,10 @@ import {
 } from "spacetimedb";
 
 import {
-  CommandOutput,
+  ExecutionOutput,
 } from "./types";
 
 export const params = {
   executionId: __t.u64(),
 };
-export const returnType = CommandOutput
+export const returnType = ExecutionOutput

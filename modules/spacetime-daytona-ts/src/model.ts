@@ -80,7 +80,7 @@ const executionColumns = {
   python: t.bool(),
   cancelRequested: t.bool(),
   cancelAcknowledged: t.bool(),
-  commandId: t.string().optional(),
+  remoteId: t.string().optional(),
   state: executionState,
   exitCode: t.i32().optional(),
   claim: t.u64(),

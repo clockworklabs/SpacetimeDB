@@ -85,11 +85,11 @@ export const deleteSandbox = spacetimedb.reducer(
     daytonaClient.deleteSandbox(ctx, { owner: owner(ctx), ...args });
   }
 );
-export const getCommandOutput = spacetimedb.procedure(
+export const getExecutionOutput = spacetimedb.procedure(
   { executionId: t.u64() },
-  t.object('CommandOutput', { output: t.string(), truncated: t.bool() }),
+  t.object('ExecutionOutput', { output: t.string(), truncated: t.bool() }),
   (ctx, { executionId }) =>
-    daytonaClient.getCommandOutput(ctx, ctx.env.DAYTONA_API_KEY, {
+    daytonaClient.getExecutionOutput(ctx, ctx.env.DAYTONA_API_KEY, {
       owner: ctx.withTx(owner),
       executionId,
     })
@@ -161,7 +161,7 @@ export const myExecutions = spacetimedb.view(
         exitCode,
         error,
         finishedAt,
-        commandId,
+        remoteId,
         cancelRequested,
       } of ctx.db.daytona.execution.sandboxId.filter(sandbox.id)) {
         rows.push({
@@ -172,7 +172,7 @@ export const myExecutions = spacetimedb.view(
           exitCode,
           error,
           finished: !!finishedAt,
-          hasOutput: !!finishedAt && !!commandId,
+          hasOutput: !!finishedAt && !!remoteId,
           cancelRequested,
         });
       }

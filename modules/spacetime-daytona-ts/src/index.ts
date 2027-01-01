@@ -1,4 +1,5 @@
 export { client, type DaytonaConfig, type DaytonaTx } from './client.js';
+export { errors } from './errors.js';
 export {
   daytonaTick,
   sandboxState,

@@ -1,4 +1,5 @@
 import { TimeDuration } from 'spacetimedb';
+import { errors } from './errors.js';
 
 export interface Http {
   fetch(
@@ -17,13 +18,13 @@ export class ProviderError extends Error {
     code: string,
     readonly status?: number
   ) {
-    super(`daytona.${code}`);
+    super(code);
   }
 }
 
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new ProviderError('invalid_response');
+    throw new ProviderError(errors.invalidResponse);
   }
   return value as Record<string, unknown>;
 }
@@ -34,7 +35,7 @@ function text(value: unknown, maxLength = 4096): string {
     value.length === 0 ||
     value.length > maxLength
   ) {
-    throw new ProviderError('invalid_response');
+    throw new ProviderError(errors.invalidResponse);
   }
   return value;
 }
@@ -49,7 +50,7 @@ export interface RemoteSandbox {
 
 function processRecord(value: unknown, tag: string) {
   const row = object(value);
-  if (row.tag !== tag) throw new ProviderError('execution_unknown');
+  if (row.tag !== tag) throw new ProviderError(errors.executionUnknown);
   const state = text(row.state);
   const exitCode = row.exitCode ?? undefined;
   if (
@@ -59,7 +60,7 @@ function processRecord(value: unknown, tag: string) {
       exitCode < -2147483648 ||
       exitCode > 2147483647)
   )
-    throw new ProviderError('invalid_response');
+    throw new ProviderError(errors.invalidResponse);
   return {
     id: text(row.id),
     terminal: state === 'terminal',
@@ -70,7 +71,7 @@ function processRecord(value: unknown, tag: string) {
 }
 
 export function api(http: Http, key: string, toolboxOrigins?: string[]) {
-  if (!key.trim()) throw new ProviderError('missing_api_key');
+  if (!key.trim()) throw new ProviderError(errors.missingApiKey);
   const control = 'https://api.daytona.com/sandboxes';
   function request(
     url: string,
@@ -90,15 +91,18 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
         timeout: new TimeDuration(10_000_000n),
       });
     } catch {
-      throw new ProviderError('transport');
+      throw new ProviderError(errors.transport);
     }
     if (response.status < 200 || response.status >= 300)
-      throw new ProviderError(`http_${response.status}`, response.status);
+      throw new ProviderError(
+        `daytona.http_${response.status}`,
+        response.status
+      );
     if (method === 'DELETE' || response.status === 204) return {};
     try {
       return object(response.json());
     } catch {
-      throw new ProviderError('invalid_response');
+      throw new ProviderError(errors.invalidResponse);
     }
   }
   function sandbox(id: string): RemoteSandbox {
@@ -145,11 +149,12 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
         `${control}/search?labels=${encodeURIComponent(JSON.stringify(labels))}&limit=2`
       );
       if (!Array.isArray(sandboxes) || next_cursor || sandboxes.length > 1)
-        throw new ProviderError('ambiguous_sandbox');
-      if (!sandboxes.length) throw new ProviderError('sandbox_missing', 404);
+        throw new ProviderError(errors.ambiguousSandbox);
+      if (!sandboxes.length)
+        throw new ProviderError(errors.sandboxMissing, 404);
       const match = object(sandboxes[0]);
       if (match.name !== labels.request)
-        throw new ProviderError('ownership_mismatch');
+        throw new ProviderError(errors.ownershipMismatch);
       return sandbox(text(match.id));
     },
     delete(id: string) {
@@ -167,7 +172,7 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
               origin
             ))
       )
-        throw new ProviderError('untrusted_toolbox');
+        throw new ProviderError(errors.untrustedToolbox);
       return `${origin}/toolbox/${encodeURIComponent(row.id)}`;
     },
     submit(
@@ -194,14 +199,14 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
           request(base + '/processes/' + encodeURIComponent(id)),
           tag
         );
-        if (row.id !== id) throw new ProviderError('execution_unknown');
+        if (row.id !== id) throw new ProviderError(errors.executionUnknown);
         return row;
       }
       const { items } = request(
         base + '/processes?tag=' + encodeURIComponent(tag)
       );
       if (!Array.isArray(items) || items.length !== 1)
-        throw new ProviderError('execution_unknown');
+        throw new ProviderError(errors.executionUnknown);
       return processRecord(items[0], tag);
     },
     cancel(base: string, tag: string, id: string) {
@@ -210,7 +215,7 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
         timeoutMs: 5000,
       });
       if (!Array.isArray(processIds))
-        throw new ProviderError('invalid_response');
+        throw new ProviderError(errors.invalidResponse);
       return processIds.includes(id);
     },
     output(base: string, id: string) {
@@ -228,12 +233,12 @@ export function api(http: Http, key: string, toolboxOrigins?: string[]) {
           typeof page.eof !== 'boolean' ||
           typeof page.truncatedHead !== 'boolean'
         )
-          throw new ProviderError('invalid_response');
+          throw new ProviderError(errors.invalidResponse);
         truncated ||= page.truncatedHead;
         for (const frame of page.frames) {
           const { data } = object(frame);
           if (typeof data !== 'string')
-            throw new ProviderError('invalid_response');
+            throw new ProviderError(errors.invalidResponse);
           output += data;
           if (output.length > 16384)
             return {

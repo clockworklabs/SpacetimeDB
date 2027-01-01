@@ -1,6 +1,7 @@
 import { Timestamp, type Identity } from 'spacetimedb';
 import { Range } from 'spacetimedb/server';
 import { api, ProviderError, type RemoteSandbox } from './api.js';
+import { errors } from './errors.js';
 import type { DaytonaConfig, HostTx, Procedure } from './client.js';
 import type { Execution, Sandbox } from './model.js';
 
@@ -16,7 +17,7 @@ const due = (now: Timestamp) =>
 export function errorCode(error: unknown): string {
   return error instanceof ProviderError
     ? error.message
-    : 'daytona.operation_failed';
+    : errors.operationFailed;
 }
 function rejected(error: unknown): boolean {
   return (
@@ -77,10 +78,10 @@ export function createReconciler<Tx extends HostTx>(
   ): void {
     for (const [key, value] of Object.entries(labels(ctx, row))) {
       if (remote.labels[key] !== value)
-        throw new ProviderError('ownership_mismatch');
+        throw new ProviderError(errors.ownershipMismatch);
     }
     if (row.remoteId !== undefined && row.remoteId !== remote.id)
-      throw new ProviderError('ownership_mismatch');
+      throw new ProviderError(errors.ownershipMismatch);
   }
 
   function updateSandbox(
@@ -337,7 +338,8 @@ export function createReconciler<Tx extends HostTx>(
   ): { command: Command; stopped: boolean } | undefined {
     const { checkAt } = row;
     // Check the claim again before sending Stop.
-    if (!updateExecution(ctx, row, { commandId, checkAt })) return undefined;
+    if (!updateExecution(ctx, row, { remoteId: commandId, checkAt }))
+      return undefined;
     // A repeat Stop can return an empty list after Daytona accepted the first one.
     const stopped =
       service.cancel(base, tag, commandId) || row.cancelAcknowledged;
@@ -360,7 +362,7 @@ export function createReconciler<Tx extends HostTx>(
     const remote = service.sandbox(remoteId);
     verify(ctx, sandbox, remote);
     if (remote.state !== 'running') {
-      updateExecution(ctx, row, { error: 'daytona.sandbox_not_ready' });
+      updateExecution(ctx, row, { error: errors.sandboxNotReady });
       return;
     }
     const base = service.toolbox(remote);
@@ -368,7 +370,7 @@ export function createReconciler<Tx extends HostTx>(
     let command =
       row.state.tag === 'Queued'
         ? submitCommand(ctx, service, base, tag, row)
-        : service.command(base, tag, row.commandId);
+        : service.command(base, tag, row.remoteId);
     if (!command) return;
     let stopped = row.cancelAcknowledged;
     if (row.cancelRequested && !command.terminal) {
@@ -380,12 +382,10 @@ export function createReconciler<Tx extends HostTx>(
       ctx,
       row,
       {
-        commandId: command.id,
+        remoteId: command.id,
         exitCode: command.exitCode,
         error:
-          command.reason === 'timed_out'
-            ? 'daytona.command_timeout'
-            : undefined,
+          command.reason === 'timed_out' ? errors.commandTimeout : undefined,
         state: commandState(command, stopped),
       },
       command.terminal
@@ -415,7 +415,7 @@ export function createReconciler<Tx extends HostTx>(
       updateExecution(
         ctx,
         row,
-        { state: { tag: 'Unknown' }, error: 'daytona.sandbox_deleted' },
+        { state: { tag: 'Unknown' }, error: errors.sandboxDeleted },
         true
       );
       return;
