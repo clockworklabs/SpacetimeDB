@@ -117,7 +117,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.ci-cache/openssl
-          key: openssl-v1-300.5.3+3.5.4-${{ env.TARGET_TRIPLE }}${{ env.OPENSSL_CACHE_SUFFIX }}
+          key: openssl-v1-400.0.3+4.0.4-${{ env.TARGET_TRIPLE }}${{ env.OPENSSL_CACHE_SUFFIX }}
 
       - name: Configure cached OpenSSL
         if: steps.cache-openssl.outputs.cache-hit == 'true'
