@@ -1498,11 +1498,8 @@ for (const kind of ['run', 'runParallel'] as const) {
 
 // Administration requires an admin and keeps at least one.
 {
-  const {
-    cancelWorkflowRun,
-    addWorkflowAdminIdentity,
-    removeWorkflowAdminIdentity,
-  } = workflows.reducers;
+  const { cancelWorkflowRun, addWorkflowAdmin, removeWorkflowAdmin } =
+    workflows.reducers;
   const id = workflows.start(tx, w.waits, { count: 0 });
   sender = stranger;
   assert.throws(() => cancelWorkflowRun.handler(tx, { runId: id }), {
@@ -1514,12 +1511,11 @@ for (const kind of ['run', 'runParallel'] as const) {
   assert.equal(workflows.views.workflowRunsAdmin(ctx as never)[0].id, id);
   cancelWorkflowRun.handler(tx, { runId: id });
   assert.equal(statusOf(id), 'Cancelled');
-  addWorkflowAdminIdentity.handler(tx, { identity: stranger });
-  removeWorkflowAdminIdentity.handler(tx, { identity: stranger });
-  assert.throws(
-    () => removeWorkflowAdminIdentity.handler(tx, { identity: admin }),
-    { message: errors.cannotRemoveLastAdmin }
-  );
+  addWorkflowAdmin.handler(tx, { identity: stranger });
+  removeWorkflowAdmin.handler(tx, { identity: stranger });
+  assert.throws(() => removeWorkflowAdmin.handler(tx, { identity: admin }), {
+    message: errors.cannotRemoveLastAdmin,
+  });
 }
 
 // Finished runs and history stay capped. Active runs are not removed.

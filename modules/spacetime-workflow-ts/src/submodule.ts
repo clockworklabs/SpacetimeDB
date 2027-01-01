@@ -288,14 +288,14 @@ export function client() {
           restart(ctx, runId, from);
         },
       },
-      addWorkflowAdminIdentity: {
+      addWorkflowAdmin: {
         params: { identity: t.identity() },
         handler(ctx: WorkflowCtx, { identity }: { identity: Identity }): void {
           requireAdmin(ctx);
           addAdmin(ctx, identity);
         },
       },
-      removeWorkflowAdminIdentity: {
+      removeWorkflowAdmin: {
         params: { identity: t.identity() },
         handler(ctx: WorkflowCtx, { identity }: { identity: Identity }): void {
           requireAdmin(ctx);

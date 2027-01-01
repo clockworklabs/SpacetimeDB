@@ -177,14 +177,14 @@ export const cancelWorkflowRun = spacetimedb.reducer(
   workflows.reducers.cancelWorkflowRun.handler
 );
 
-export const addWorkflowAdminIdentity = spacetimedb.reducer(
-  workflows.reducers.addWorkflowAdminIdentity.params,
-  workflows.reducers.addWorkflowAdminIdentity.handler
+export const addWorkflowAdmin = spacetimedb.reducer(
+  workflows.reducers.addWorkflowAdmin.params,
+  workflows.reducers.addWorkflowAdmin.handler
 );
 
-export const removeWorkflowAdminIdentity = spacetimedb.reducer(
-  workflows.reducers.removeWorkflowAdminIdentity.params,
-  workflows.reducers.removeWorkflowAdminIdentity.handler
+export const removeWorkflowAdmin = spacetimedb.reducer(
+  workflows.reducers.removeWorkflowAdmin.params,
+  workflows.reducers.removeWorkflowAdmin.handler
 );
 
 export const workflowRunsAdmin = spacetimedb.view(

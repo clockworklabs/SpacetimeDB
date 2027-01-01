@@ -35,6 +35,18 @@ Copy from `spacetime-retry-ts`, then change the names:
 - Scheduled functions reject calls that are not internal (`senderAuth.isInternal`; in a procedure, check it on the first `withTx`). Clients can otherwise call them directly.
 - Outside calls go in procedures, and are at-least-once.
 
+### Names
+
+Some published packages differ. Leave those alone, and use these names in new ones:
+
+- `owner` for whoever owns a row, and `subject` for a participant, such as a player in a queue.
+- `add<Name>Admin`, `remove<Name>Admin`, and `set<Name>Config` for admin reducers. Config settings are optional, and omitted ones keep their values.
+- `my_<things>` for the caller's rows and `<things>_admin` for admin views.
+- A host helper gets the suffix `InTx` only when a client operation already has the short name: `joinQueue` and `joinQueueInTx`.
+- Helper arguments go in one object, so two strings can't be swapped. Grid and Files pass `owner` separately, so client arguments can't set it.
+- `t.enum` for a fixed set of values.
+- One entry point for the helpers (`.`) and one for the mount (`./submodule`). Add another only if clients import it.
+
 ## Platform behavior to design around
 
 - Handlers are synchronous.

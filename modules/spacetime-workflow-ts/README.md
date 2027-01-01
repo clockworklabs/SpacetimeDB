@@ -365,8 +365,7 @@ finished:
   returns `false` if the run already finished. A `run` step already running
   finishes its work, and its result is ignored.
 - `reducers.cancelWorkflowRun`, `reducers.restartWorkflowRun`,
-  `reducers.addWorkflowAdminIdentity`, and
-  `reducers.removeWorkflowAdminIdentity` require a Workflow admin.
+  `reducers.addWorkflowAdmin`, and `reducers.removeWorkflowAdmin` require a Workflow admin.
 - `views.workflowRunsAdmin` and `views.workflowHistoryAdmin` return up to 1,000
   runs and attempts, newest first, to Workflow admins.
 - `errors` holds the `workflow.*` codes these operations throw as `SenderError`s:
