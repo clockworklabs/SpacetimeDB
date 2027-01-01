@@ -1,0 +1,7 @@
+packages:
+  - '.'
+
+minimumReleaseAge: 1440
+
+overrides:
+  ws@8: ^8.23.4
