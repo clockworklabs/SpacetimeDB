@@ -4,6 +4,7 @@ use crate::indexes::RowPointer;
 use crate::table_index::same_key_entry::ManySameKeyEntryIter;
 use core::borrow::Borrow;
 use core::ops::RangeBounds;
+use smallvec::SmallVec;
 use spacetimedb_sats::memory_usage::MemoryUsage;
 use std::collections::btree_map::{BTreeMap, Range, Values};
 
@@ -245,6 +246,17 @@ impl<K: Ord + KeySize> BTreeIndex<K> {
             .collect();
 
         Ok(result)
+    }
+
+    /// Returns every `(key, row pointer)` entry, ordered by key, then by row pointer.
+    ///
+    /// The row pointers under one key are stored unordered, so this sorts them.
+    pub(super) fn iter_with_keys(&self) -> impl Iterator<Item = (&K, RowPointer)> {
+        self.map.iter().flat_map(|(key, entry)| {
+            let mut ptrs: SmallVec<[RowPointer; 2]> = entry.iter().collect();
+            ptrs.sort_unstable_by_key(|ptr| ptr.0);
+            ptrs.into_iter().map(move |ptr| (key, ptr))
+        })
     }
 }
 

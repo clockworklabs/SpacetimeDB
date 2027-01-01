@@ -102,6 +102,11 @@ impl<K: Ord + KeySize> Index for UniqueBTreeIndex<K> {
 }
 
 impl<K: KeySize + Ord> UniqueBTreeIndex<K> {
+    /// Returns every `(key, row pointer)` entry, ordered by key.
+    pub(super) fn iter_with_keys(&self) -> impl Iterator<Item = (&K, RowPointer)> {
+        self.map.iter().map(|(key, ptr)| (key, *ptr))
+    }
+
     /// Construct a `UniqueBTreeIndex` from a `BTreeMap<K, RowPointer>`.
     ///
     /// Each entry is inserted via [`Index::insert`] so that `num_key_bytes`

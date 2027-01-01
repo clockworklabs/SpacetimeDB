@@ -1959,6 +1959,80 @@ impl TypedIndex {
         let old = core::mem::replace(self, dummy);
         *self = old.into_non_unique();
     }
+
+    /// Returns every `(key, row pointer)` entry of a B-tree index,
+    /// ordered by key, then by row pointer.
+    ///
+    /// Returns `None` for hash and direct indices, which have no key order to persist.
+    fn iter_with_keys(&self) -> Option<Box<dyn Iterator<Item = (TypedIndexKey<'_>, RowPointer)> + '_>> {
+        type Entries<'a> = Box<dyn Iterator<Item = (TypedIndexKey<'a>, RowPointer)> + 'a>;
+
+        fn non_unique<'a, K: KeySize + Ord>(
+            index: &'a BTreeIndex<K>,
+            to_key: fn(&'a K) -> TypedIndexKey<'a>,
+        ) -> Entries<'a> {
+            Box::new(index.iter_with_keys().map(move |(k, ptr)| (to_key(k), ptr)))
+        }
+
+        fn unique<'a, K: KeySize + Ord>(
+            index: &'a UniqueBTreeIndex<K>,
+            to_key: fn(&'a K) -> TypedIndexKey<'a>,
+        ) -> Entries<'a> {
+            Box::new(index.iter_with_keys().map(move |(k, ptr)| (to_key(k), ptr)))
+        }
+
+        use TypedIndexKey as K;
+        let entries = match self {
+            Self::BTreeBool(index) => non_unique(index, |k| K::Bool(*k)),
+            Self::BTreeU8(index) => non_unique(index, |k| K::U8(*k)),
+            Self::BTreeSumTag(index) => non_unique(index, |k| K::SumTag(*k)),
+            Self::BTreeI8(index) => non_unique(index, |k| K::I8(*k)),
+            Self::BTreeU16(index) => non_unique(index, |k| K::U16(*k)),
+            Self::BTreeI16(index) => non_unique(index, |k| K::I16(*k)),
+            Self::BTreeU32(index) => non_unique(index, |k| K::U32(*k)),
+            Self::BTreeI32(index) => non_unique(index, |k| K::I32(*k)),
+            Self::BTreeU64(index) => non_unique(index, |k| K::U64(*k)),
+            Self::BTreeI64(index) => non_unique(index, |k| K::I64(*k)),
+            Self::BTreeU128(index) => non_unique(index, |k| K::U128(*k)),
+            Self::BTreeI128(index) => non_unique(index, |k| K::I128(*k)),
+            Self::BTreeU256(index) => non_unique(index, |k| K::U256(*k)),
+            Self::BTreeI256(index) => non_unique(index, |k| K::I256(*k)),
+            Self::BTreeF32(index) => non_unique(index, |k| K::F32(*k)),
+            Self::BTreeF64(index) => non_unique(index, |k| K::F64(*k)),
+            Self::BTreeString(index) => non_unique(index, |k| K::String(BowStr::Borrowed(k))),
+            Self::BTreeAV(index) => non_unique(index, |k| K::AV(CowAV::Borrowed(k))),
+            Self::BTreeBytesKey8(index) => non_unique(index, |k| K::BytesKey8B(*k)),
+            Self::BTreeBytesKey16(index) => non_unique(index, |k| K::BytesKey16(*k)),
+            Self::BTreeBytesKey32(index) => non_unique(index, |k| K::BytesKey32(*k)),
+            Self::BTreeBytesKey64(index) => non_unique(index, |k| K::BytesKey64(*k)),
+            Self::BTreeBytesKey128(index) => non_unique(index, |k| K::BytesKey128(*k)),
+            Self::UniqueBTreeBool(index) => unique(index, |k| K::Bool(*k)),
+            Self::UniqueBTreeU8(index) => unique(index, |k| K::U8(*k)),
+            Self::UniqueBTreeSumTag(index) => unique(index, |k| K::SumTag(*k)),
+            Self::UniqueBTreeI8(index) => unique(index, |k| K::I8(*k)),
+            Self::UniqueBTreeU16(index) => unique(index, |k| K::U16(*k)),
+            Self::UniqueBTreeI16(index) => unique(index, |k| K::I16(*k)),
+            Self::UniqueBTreeU32(index) => unique(index, |k| K::U32(*k)),
+            Self::UniqueBTreeI32(index) => unique(index, |k| K::I32(*k)),
+            Self::UniqueBTreeU64(index) => unique(index, |k| K::U64(*k)),
+            Self::UniqueBTreeI64(index) => unique(index, |k| K::I64(*k)),
+            Self::UniqueBTreeU128(index) => unique(index, |k| K::U128(*k)),
+            Self::UniqueBTreeI128(index) => unique(index, |k| K::I128(*k)),
+            Self::UniqueBTreeU256(index) => unique(index, |k| K::U256(*k)),
+            Self::UniqueBTreeI256(index) => unique(index, |k| K::I256(*k)),
+            Self::UniqueBTreeF32(index) => unique(index, |k| K::F32(*k)),
+            Self::UniqueBTreeF64(index) => unique(index, |k| K::F64(*k)),
+            Self::UniqueBTreeString(index) => unique(index, |k| K::String(BowStr::Borrowed(k))),
+            Self::UniqueBTreeAV(index) => unique(index, |k| K::AV(CowAV::Borrowed(k))),
+            Self::UniqueBTreeBytesKey8(index) => unique(index, |k| K::BytesKey8B(*k)),
+            Self::UniqueBTreeBytesKey16(index) => unique(index, |k| K::BytesKey16(*k)),
+            Self::UniqueBTreeBytesKey32(index) => unique(index, |k| K::BytesKey32(*k)),
+            Self::UniqueBTreeBytesKey64(index) => unique(index, |k| K::BytesKey64(*k)),
+            Self::UniqueBTreeBytesKey128(index) => unique(index, |k| K::BytesKey128(*k)),
+            _ => return None,
+        };
+        Some(entries)
+    }
 }
 
 /// A key into a [`TableIndex`].
@@ -2566,6 +2640,16 @@ impl TableIndex {
         TableIndexIter { iter: self.idx.iter() }
     }
 
+    /// Returns every `(key, row pointer)` entry of a B-tree index,
+    /// ordered by key, then by row pointer, with keys typed at [`Self::key_type`].
+    ///
+    /// Returns `None` for hash and direct indices, which have no key order to persist.
+    pub fn iter_entries(&self) -> Option<impl Iterator<Item = (AlgebraicValue, RowPointer)> + '_> {
+        let key_type = &self.key_type;
+        let entries = self.idx.iter_with_keys()?;
+        Some(entries.map(move |(key, ptr)| (key.into_algebraic_value(key_type), ptr)))
+    }
+
     /// Returns an iterator over the [TableIndex],
     /// that yields all the `RowPointer`s,
     /// that fall within the specified `range`,
@@ -2945,6 +3029,38 @@ mod test {
 
     proptest! {
         #![proptest_config(ProptestConfig { max_shrink_iters: 0x10000000, ..Default::default() })]
+
+        #[test]
+        fn iter_entries_yields_every_entry_in_key_then_row_order(
+            (ty, cols, rows) in generate_row_type(1..8).prop_flat_map(|ty| {
+                let len = ty.elements.len();
+                (Just(ty.clone()), gen_cols(len), vec(generate_product_value(ty), 0..32))
+            }),
+            is_unique: bool,
+        ) {
+            let mut index = new_index(&ty, &cols, is_unique, IndexKind::BTree);
+            let (mut table, blob_store) = setup(ty);
+
+            let mut expected = Vec::new();
+            for row in &rows {
+                // Duplicate rows and unique-key violations are skipped, not indexed.
+                let Ok((_, row_ref)) = table.insert(&blob_store, row) else { continue };
+                // SAFETY: `row_ref` has the same type as was passed in when constructing `index`.
+                if unsafe { index.check_and_insert(&row_ref) }.is_ok() {
+                    expected.push((get_fields(&cols, row), row_ref.pointer()));
+                }
+            }
+            expected.sort_by(|(a_key, a_ptr), (b_key, b_ptr)| a_key.cmp(b_key).then(a_ptr.0.cmp(&b_ptr.0)));
+
+            let entries = index.iter_entries().expect("B-tree indices have entries").collect::<Vec<_>>();
+            prop_assert_eq!(entries, expected);
+        }
+
+        #[test]
+        fn hash_index_has_no_entries((ty, cols, _pv) in gen_row_and_cols(), is_unique: bool) {
+            let index = TableIndex::new(&ty, cols, IndexKind::Hash, is_unique).unwrap();
+            prop_assert!(index.iter_entries().is_none());
+        }
 
         #[test]
         fn hash_index_cannot_seek_range((ty, cols, pv) in gen_row_and_cols(), is_unique: bool) {
