@@ -168,6 +168,14 @@ namespace SpacetimeDB
         {
             public string[] Columns { get; init; } = [];
         }
+
+        /// <summary>
+        /// Declares a direct index on a <c>byte</c>, <c>ushort</c>, <c>uint</c>, or <c>ulong</c>
+        /// table field marked with <see cref="PrimaryKeyAttribute"/> or <see cref="UniqueAttribute"/>.
+        /// Use it for dense keys on tables with <see cref="TableCachePolicy.RequiredInMemory"/>.
+        /// </summary>
+        [AttributeUsage(AttributeTargets.Field, AllowMultiple = true)]
+        public sealed class DirectAttribute : Index { }
     }
 
     public sealed class AutoIncAttribute : Internal.ColumnAttribute

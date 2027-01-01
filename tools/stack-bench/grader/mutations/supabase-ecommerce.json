@@ -1,6 +1,6 @@
 {
   "schemaVersion": 3,
-  "fixtureSha256": "40990eafffa37074184ae26e64536990ffd92340be529615786116173447c422",
+  "fixtureSha256": "8f3abc8b720d85024d20c59f68dfbdf1cfa5a664ff3c7c441decae51da3bb112",
   "backend": "supabase",
   "track": "ecommerce",
   "note": "Native Supabase selected-L3 defect controls. Authored coverage is not qualification; every baseline and mutant requires execution against this exact source hash. Restart and crash-recovery controls act through the start-up seed path that every application start runs; reconnect controls act on the real Realtime channel.",

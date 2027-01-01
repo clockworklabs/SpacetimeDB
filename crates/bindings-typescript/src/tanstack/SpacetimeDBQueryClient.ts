@@ -1,4 +1,6 @@
 import type { UntypedClientTable } from '../sdk/client_table.ts';
+import type { EventContextInterface } from '../sdk/db_connection_impl.ts';
+import type { UntypedRemoteModule } from '../sdk/spacetime_module.ts';
 import { getByAccessorPath } from '../lib/accessor_path.ts';
 import type {
   QueryClient,
@@ -238,10 +240,14 @@ export class SpacetimeDBQueryClient {
         })
         .subscribe(querySql);
 
-      // push updates to cache when data changes
-      const onTableChange = () => {
+      // push updates to cache once per transaction
+      let latestEventId: string | null = null;
+      const onTableChange = (
+        ctx: EventContextInterface<UntypedRemoteModule>
+      ) => {
         const sub = this.subscriptions.get(keyStr);
-        if (sub?.applied) {
+        if (sub?.applied && ctx.event.id !== latestEventId) {
+          latestEventId = ctx.event.id;
           updateCache();
         }
       };
