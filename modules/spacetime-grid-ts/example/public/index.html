@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="A turn-based SpacetimeDB tactics example on a hex map."
+    />
+    <link rel="icon" href="/assets/logo.svg" />
+    <title>SpacetimeDB Grid</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="auth-shell" id="auth-shell" role="main">
+      <div id="auth-panel"></div>
+    </div>
+
+    <div class="shell" id="shell" hidden>
+      <header class="topnav">
+        <div class="brand">
+          <a
+            href="https://spacetimedb.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
+          /></a>
+          <span class="brand-sub">Grid</span>
+        </div>
+        <span id="connection" role="status" hidden>Reconnecting</span>
+        <span id="user-name"></span>
+        <button class="btn" id="btn-logout" type="button">Sign out</button>
+      </header>
+
+      <main class="panel lobby" id="lobby" hidden>
+        <section class="matches">
+          <h1>Matches</h1>
+          <button
+            class="btn primary large"
+            id="btn-create-match-ai"
+            type="button"
+          >
+            Play the computer
+          </button>
+          <button class="btn large" id="btn-create-match" type="button">
+            Host a match
+          </button>
+          <div id="match-list" class="rows"></div>
+        </section>
+        <section class="roster" id="unit-types" aria-label="Units"></section>
+      </main>
+
+      <main class="panel match" id="match-view" hidden>
+        <div class="board">
+          <canvas id="board-canvas" aria-label="Battle map"></canvas>
+        </div>
+        <aside class="side">
+          <header>
+            <div>
+              <h1 id="turn"></h1>
+              <p id="turn-number"></p>
+            </div>
+            <button class="btn" id="btn-leave-match" type="button">
+              Matches
+            </button>
+          </header>
+          <div id="selected-unit"></div>
+          <h2>Your units</h2>
+          <div class="rows" id="my-units"></div>
+          <h2 id="enemy-name"></h2>
+          <div class="rows" id="enemy-units"></div>
+          <footer>
+            <button
+              class="btn danger"
+              id="btn-abandon-match"
+              type="button"
+            ></button>
+            <button class="btn primary" id="btn-end-turn" type="button">
+              End turn
+            </button>
+          </footer>
+        </aside>
+      </main>
+    </div>
+
+    <dialog id="end-dialog" aria-labelledby="end-title">
+      <h1 id="end-title"></h1>
+      <button class="btn primary" id="end-back-to-lobby" type="button">
+        Back to matches
+      </button>
+    </dialog>
+
+    <div class="toast" id="toast" role="alert"></div>
+
+    <script type="module" src="/app.js"></script>
+    <script type="module" src="./ui.js"></script>
+  </body>
+</html>

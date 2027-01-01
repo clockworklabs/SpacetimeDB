@@ -1,0 +1,202 @@
+# @spacetimedb/grid
+
+Build square or hex-based game maps in your SpacetimeDB application. Place
+units, mark obstacles, find paths, and calculate which cells a unit can reach
+with its movement budget.
+
+Maps can belong to one player or be shared. Each unit has an owner who can
+move it.
+
+## Install
+
+Run this in your SpacetimeDB TypeScript module directory:
+
+```bash
+npm install @spacetimedb/grid
+```
+
+Requires SpacetimeDB SDK, CLI, and server 2.12 or later.
+
+## Integrate into an application
+
+Add Grid to your module, then expose operations to create a map and move a
+unit. This example uses the caller's identity as the owner. Use an authenticated
+user ID instead if your game has user accounts.
+
+Each helper runs in your transaction: pass `ctx.as.grid` from a reducer, or
+`tx.as.grid` inside a procedure's `withTx` when you need a return value.
+
+```ts
+import { schema, t } from 'spacetimedb/server';
+import * as grid from '@spacetimedb/grid/submodule';
+
+const spacetimedb = schema({ grid });
+export default spacetimedb;
+
+export const createPlayerGrid = spacetimedb.procedure(
+  grid.createGridParams,
+  t.u64(),
+  (ctx, args) =>
+    ctx.withTx(tx =>
+      grid.createGrid(tx.as.grid, args, ctx.sender.toHexString())
+    )
+);
+
+export const moveMyEntity = spacetimedb.reducer(
+  grid.moveEntityParams,
+  (ctx, args) => {
+    grid.moveEntity(ctx.as.grid, args, ctx.sender.toHexString());
+  }
+);
+```
+
+The submodule treats owner values as opaque strings. Host operations must map
+the authenticated caller to that string before calling helpers such as
+`createGrid` or `moveEntity`. Grid tables are private, so the host also
+exposes the rows each caller may see through its own views. See the
+[Grid Tactics host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-grid-ts/example/spacetimedb)
+for sign-in checks and views that show players only their own matches.
+
+The generated client calls the host operations:
+
+```ts
+const gridId = await conn.procedures.createPlayerGrid({
+  name: 'Arena',
+  kind: { tag: 'Square' },
+  width: 32,
+  height: 32,
+  defaultCost: 1,
+  connectivity: 4,
+  mode: { tag: 'Owner' },
+});
+```
+
+## Tables
+
+### `grid`
+
+| Field              | Type              | Notes                                                                |
+| ------------------ | ----------------- | -------------------------------------------------------------------- |
+| `id`               | `u64` PK auto-inc |                                                                      |
+| `owner`            | `string` indexed  | An identity, a user ID, or any ID the host chooses                   |
+| `name`             | `string`          |                                                                      |
+| `kind`             | `GridKind`        | `GridKind.Square` or `GridKind.Hex`                                  |
+| `width` / `height` | `i32`             | Up to 1024 each                                                      |
+| `defaultCost`      | `i32`             | Per-cell traversal cost when no sparse row exists, 1 to 10,000       |
+| `connectivity`     | `i32`             | Square: `4` or `8`. Hex: always `6`.                                 |
+| `mode`             | `GridMode`        | `GridMode.Owner` (creator-only mutation) or `GridMode.Collaborative` |
+
+### `cellState`
+
+Only cells that differ from the default have a row. `cost <= 0` blocks the cell,
+and costs are at most 10,000. Rows are indexed by `gridId` and by
+`(gridId, x, y)`.
+
+### `gridEntity`
+
+Entities placed on the grid. Each has `owner`, `kind` (user-defined string),
+and `blocksMovement` for pathfinding. Only the `owner` can move or remove it.
+
+Helper types `pathCell`, `pathResult`, and `reachableCell` are exported for use in your own reducer and procedure signatures.
+
+## API
+
+Each helper takes `(tx, args, owner)`, where `tx` is `ctx.as.grid` or
+`tx.as.grid`, and throws a code from the exported `errors` object on failure.
+Parameter objects such as `createGridParams` can be passed straight to
+`spacetimedb.reducer` or `spacetimedb.procedure`.
+
+Package entrypoints:
+
+- `@spacetimedb/grid/submodule` supplies the submodule tables and helpers.
+- `@spacetimedb/grid` exports the helpers and math functions.
+- `@spacetimedb/grid/math` exports the math functions for clients.
+
+### `createGrid`
+
+- Args: `name`, `kind`, `width`, `height`, `defaultCost`, `connectivity`, `mode`.
+- Returns: `bigint` (the grid `id`).
+- Checks every argument against the [`grid`](#grid) limits. Hex `connectivity` is always set to 6.
+
+### `deleteGrid`
+
+- Args: `gridId`.
+- Cascades: deletes all `cellState` and `gridEntity` rows for the grid.
+- Only the grid's owner may delete it, in either mode.
+
+### `setCellCost`
+
+- Args: `gridId`, `x`, `y`, `cost`, `terrain`.
+- Upserts the sparse row. Setting `cost === grid.defaultCost` with no terrain
+  (or an empty string) removes the sparse override. `cost` may be at most 10,000.
+- `cost <= 0` blocks the cell for pathfinding.
+
+### `paintCells`
+
+- Args: `gridId`, `cells: PaintCell[]` (`{ x, y, cost, terrain}`).
+- Runs `setCellCost` for each cell, for editor brushes and map imports.
+
+### `placeEntity`
+
+- Args: `gridId`, `x`, `y`, `kind`, `blocksMovement`, `label`.
+- Returns: `bigint` (the entity `id`).
+- Entity `owner` is set to the host-supplied `owner` value.
+
+### `removeEntity`
+
+- Args: `entityId`.
+- Only the owner can remove the entity.
+
+### `moveEntity`
+
+- Args: `entityId`, `toX`, `toY`.
+- Only the entity's owner can move it, in either mode.
+- Rejects with `grid.move_not_adjacent` unless `(toX, toY)` is in the entity's current neighbor set for the grid's `kind` and `connectivity`.
+- Rejects with `grid.move_blocked` when the destination cell costs `<= 0` or holds another entity with `blocksMovement`, or when a diagonal step on a square grid passes a blocked cell beside it.
+
+To follow a path, call `moveEntity` for each step after the starting cell.
+
+### `computePath`
+
+- Args: `gridId`, `startX`, `startY`, `endX`, `endY`, `maxExpansions` (default 50,000).
+- Returns: `PathResult { found, limitReached, cells: PathCell[], cost, expanded }`.
+- If `limitReached` is true, the search stopped before it could determine whether a path exists.
+- A\* over the live cost map (sparse `cellState`, with cells holding an entity with `blocksMovement` treated as blocked), using a distance heuristic for the grid's `kind`. A diagonal step needs both cells beside it open.
+
+### `cellsInRange`
+
+- Args: `gridId`, `originX`, `originY`, `maxCost`.
+- Returns: `{ cells: ReachableCell[] }`.
+- Set `maxCost` to a movement budget of 0 or more.
+- If more than 5,000 cells are reachable, the helper throws `grid.range_too_large`.
+
+## Errors
+
+Helpers throw `SenderError` with the stable codes in `errors`, for example
+`grid.not_found`, `grid.not_owner`, `grid.entity_not_owner`,
+`grid.out_of_bounds`, `grid.move_not_adjacent`, and `grid.move_blocked`.
+
+## Math helpers
+
+`@spacetimedb/grid/math` exports the pathfinding functions, so a client can preview a path without calling the server:
+
+- `neighbors(kind, coord, connectivity)`
+- `distance(kind, a, b, connectivity)` returns the heuristic for that kind of grid.
+- `findPathAstar({ start, goal, cost, neighbors, heuristic, maxExpansions })`
+- `dijkstra({ start, cost, neighbors, maxCost, maxExpansions })` returns `{ cells, limitReached }`. The map uses `coordKey`. If `limitReached` is true, the map can be incomplete.
+- `coordKey(coord)` returns a string key for a `Map`.
+
+Pass a grid row's `kind` as it is, or use `GridKind.Square` and `GridKind.Hex`.
+
+Types: `Coord`, `GridKind`, `Connectivity`.
+
+## Testing
+
+```bash
+pnpm test
+pnpm run typecheck
+```
+
+## License
+
+Apache-2.0. See the [license](https://github.com/clockworklabs/SpacetimeDB/blob/master/licenses/apache2.txt).

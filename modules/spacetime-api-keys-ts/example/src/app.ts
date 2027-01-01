@@ -1,0 +1,1109 @@
+import '@spacetimedb/example-ui/styles.css';
+import {
+  DbConnection,
+  tables,
+  type ErrorContext,
+} from './module_bindings/app/index.ts';
+import { entityArt } from './art';
+import { parseShareKey, shareKeyFromHash } from './share-key';
+
+import {
+  WIDTH,
+  HEIGHT,
+  TOKEN_PREFIX,
+  NAME_KEY,
+  COLOR_KEY,
+  TILE_SIZE,
+  PAD,
+  MIN_ZOOM,
+  MAX_ZOOM,
+  ZOOM_STEP,
+  HEARTBEAT_MS,
+  KEEPALIVE_MS,
+  SCOPE_VIEW,
+  SCOPE_TERRAFORM,
+  SCOPE_BUILD,
+  SCOPE_PLANT,
+  ROLES,
+  TOOLS,
+  REMOVE_GLYPH,
+  isStructure,
+  variantIndex,
+  clamp,
+  colorFor,
+  paintLinePoints,
+  parsePresencePayload,
+  patchCorners,
+  permissionsFor,
+  roleLabel,
+  safePresenceColor,
+  stepDirection,
+  toolAllowedFor,
+  worldPixelSize,
+  type AccessMode,
+  type ServerConfig,
+  type Grid,
+  type CellState,
+  type GridEntity,
+  type WorldEvent,
+  type PresenceEntry,
+  type ApiKeySummary,
+  type ToolGroup,
+  type Tool,
+} from './model';
+
+let conn: DbConnection | null = null;
+let config: ServerConfig | null = null;
+let identityHex = '';
+
+let mode: AccessMode = 'owner';
+let holderKey = '';
+let colonyId = '';
+let gridId = 0n;
+let myScopes: string[] = [];
+let selectedTool = 'soil';
+let subscribed = false;
+let lastRoad: { x: number; y: number } | null = null;
+
+let reconnectTimer: number | null = null;
+let controlsWired = false;
+let viewScale = 1;
+let viewX = 0;
+let viewY = 0;
+let viewInitialized = false;
+let lastGridWidth = 0;
+let lastGridHeight = 0;
+let isPanning = false;
+let panStartClientX = 0;
+let panStartClientY = 0;
+let panStartViewX = 0;
+let panStartViewY = 0;
+let panMoved = false;
+let isPainting = false;
+let paintRemove = false;
+let lastPaintTile: { x: number; y: number } | null = null;
+
+let myName = '';
+let myColor = '';
+let lastBeatAt = 0;
+let beatTimer: number | null = null;
+let cursor = { cx: 0, cy: 0, onGrid: false };
+let keepaliveTimer: number | null = null;
+let accessLost = false;
+
+function $(id: string): HTMLElement {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`missing #${id}`);
+  return el;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+let toastTimer: number | undefined;
+function showError(message: string): void {
+  const el = $('toast');
+  el.textContent = message;
+  el.classList.add('show');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => el.classList.remove('show'), 4000);
+}
+
+function tokenKey(): string {
+  return `${TOKEN_PREFIX}.${config?.spacetimeUri ?? 'unknown'}.${config?.databaseName ?? 'unknown'}`;
+}
+
+function requireConn(): DbConnection {
+  if (!conn) throw new Error('stdb.disconnected');
+  return conn;
+}
+
+function grids(): Grid[] {
+  return [...requireConn().db.colonyGrid.iter()].filter(g => g.id === gridId);
+}
+function cells(): CellState[] {
+  return [...requireConn().db.colonyCells.iter()].filter(
+    c => c.gridId === gridId
+  );
+}
+function entities(): GridEntity[] {
+  return [...requireConn().db.colonyEntities.iter()].filter(
+    e => e.gridId === gridId
+  );
+}
+function events(): WorldEvent[] {
+  return [...requireConn().db.worldEvent.iter()].filter(
+    e => e.owner === colonyId
+  );
+}
+function presenceRows(): PresenceEntry[] {
+  return [...requireConn().db.colonyPresence.iter()].filter(
+    p => p.scope === colonyId
+  );
+}
+function apiKeyRows(): ApiKeySummary[] {
+  return [...requireConn().db.apiKeys.myApiKeys.iter()];
+}
+
+function canTerraform(): boolean {
+  return permissionsFor(mode, myScopes).terraform;
+}
+function canBuild(): boolean {
+  return permissionsFor(mode, myScopes).build;
+}
+function canPlant(): boolean {
+  return permissionsFor(mode, myScopes).plant;
+}
+function toolAllowed(tool: Tool): boolean {
+  return toolAllowedFor(mode, myScopes, tool);
+}
+
+function loadName(): string {
+  const stored = localStorage.getItem(NAME_KEY);
+  if (stored) return stored;
+  const suffix =
+    identityHex.slice(-4) || Math.floor(Math.random() * 9000 + 1000).toString();
+  return `Settler-${suffix}`;
+}
+function loadColor(): string {
+  return safePresenceColor(
+    localStorage.getItem(COLOR_KEY),
+    colorFor(identityHex)
+  );
+}
+
+async function loadServerConfig(): Promise<ServerConfig> {
+  const res = await fetch('/api/config');
+  if (!res.ok) throw new Error(`/api/config returned ${res.status}`);
+  return (await res.json()) as ServerConfig;
+}
+
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
+function connect(cfg: ServerConfig): Promise<DbConnection> {
+  return new Promise((resolve, reject) => {
+    const start = (token: string | undefined) => {
+      let builder = DbConnection.builder()
+        .withUri(cfg.spacetimeUri)
+        .withDatabaseName(cfg.databaseName);
+      if (token) builder = builder.withToken(token);
+      builder
+        .onConnect((connection, identity, nextToken) => {
+          conn = connection;
+          identityHex =
+            typeof identity.toHexString === 'function'
+              ? identity.toHexString()
+              : String(identity);
+          if (nextToken) localStorage.setItem(tokenKey(), nextToken);
+          resolve(connection);
+        })
+        .onDisconnect((_ctx, err) => {
+          conn = null;
+          subscribed = false;
+          setStatus(err?.message ?? 'Disconnected');
+          scheduleReconnect();
+        })
+        .onConnectError((_ctx, err) => {
+          if (token && isStaleTokenError(err)) {
+            localStorage.removeItem(tokenKey());
+            start(undefined);
+            return;
+          }
+          reject(err);
+        })
+        .build();
+    };
+    start(localStorage.getItem(tokenKey()) ?? undefined);
+  });
+}
+
+function setStatus(message: string): void {
+  $('connection').textContent = message;
+  $('connection').hidden = message === 'Connected';
+}
+
+function scheduleReconnect(): void {
+  if (accessLost || reconnectTimer) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    if (accessLost) return;
+    main().catch(err => {
+      console.error(err);
+      setStatus(errorMessage(err));
+      scheduleReconnect();
+    });
+  }, 2000);
+}
+
+function subscribeToTables(): void {
+  if (subscribed) return;
+  subscribed = true;
+  const connection = requireConn();
+  connection
+    .subscriptionBuilder()
+    .onApplied(() => renderWorld())
+    .onError((ctx: ErrorContext) =>
+      console.error('subscription error', ctx.event)
+    )
+    .subscribe([
+      tables.world.where(row => row.owner.eq(colonyId)),
+      tables.worldEvent.where(row => row.owner.eq(colonyId)),
+      tables.colonyGrid.where(row => row.id.eq(gridId)),
+      tables.colonyCells.where(row => row.gridId.eq(gridId)),
+      tables.colonyEntities.where(row => row.gridId.eq(gridId)),
+      tables.colonyPresence.where(row => row.scope.eq(colonyId)),
+      ...(mode === 'owner' ? [tables.apiKeys.myApiKeys] : []),
+    ]);
+}
+
+function registerRowCallbacks(): void {
+  const connection = requireConn();
+  connection.db.world.onInsert(() => renderWorld());
+  connection.db.world.onUpdate(() => renderWorld());
+  connection.db.world.onDelete(() => renderWorld());
+  connection.db.colonyGrid.onInsert(() => renderWorld());
+  connection.db.colonyGrid.onUpdate(() => renderWorld());
+  connection.db.colonyGrid.onDelete(() => renderWorld());
+  connection.db.colonyCells.onInsert(() => renderWorld());
+  connection.db.colonyCells.onUpdate(() => renderWorld());
+  connection.db.colonyCells.onDelete(() => renderWorld());
+  connection.db.colonyEntities.onInsert(() => renderWorld());
+  connection.db.colonyEntities.onUpdate(() => renderWorld());
+  connection.db.colonyEntities.onDelete(() => renderWorld());
+  connection.db.worldEvent.onInsert(() => renderWorld());
+  connection.db.worldEvent.onUpdate(() => renderWorld());
+  connection.db.worldEvent.onDelete(() => renderWorld());
+  connection.db.apiKeys.myApiKeys.onInsert(() => renderWorld());
+  connection.db.apiKeys.myApiKeys.onUpdate(() => renderWorld());
+  connection.db.apiKeys.myApiKeys.onDelete(() => renderWorld());
+  connection.db.colonyPresence.onInsert(() => renderPresence());
+  connection.db.colonyPresence.onUpdate(() => renderPresence());
+  connection.db.colonyPresence.onDelete(() => renderPresence());
+}
+
+function terrainFor(x: number, y: number): string {
+  return cells().find(c => c.x === x && c.y === y)?.terrain ?? 'regolith';
+}
+function entityAt(x: number, y: number): GridEntity | undefined {
+  return entities().find(e => e.x === x && e.y === y);
+}
+function applyViewportTransform(): void {
+  $('gridStage').style.transform =
+    `translate(${viewX}px, ${viewY}px) scale(${viewScale})`;
+}
+
+function resetViewport(
+  width = grids()[0]?.width ?? WIDTH,
+  height = grids()[0]?.height ?? HEIGHT
+): void {
+  const bounds = $('gridViewport').getBoundingClientRect();
+  const world = worldPixelSize(width, height);
+  const topMargin = 76;
+  const bottomMargin = 116;
+  const sideMargin = 28;
+  const fitScale = Math.min(
+    (bounds.width - sideMargin * 2) / world.width,
+    (bounds.height - topMargin - bottomMargin) / world.height
+  );
+  viewScale = clamp(Math.min(2.0, fitScale), MIN_ZOOM, MAX_ZOOM);
+  viewX = (bounds.width - world.width * viewScale) / 2;
+  viewY =
+    topMargin +
+    Math.max(
+      0,
+      (bounds.height - topMargin - bottomMargin - world.height * viewScale) / 2
+    );
+  viewInitialized = true;
+  applyViewportTransform();
+}
+
+function zoomViewport(
+  nextScale: number,
+  clientX?: number,
+  clientY?: number
+): void {
+  const rect = $('gridViewport').getBoundingClientRect();
+  const anchorX = (clientX ?? rect.left + rect.width / 2) - rect.left;
+  const anchorY = (clientY ?? rect.top + rect.height / 2) - rect.top;
+  const clamped = clamp(nextScale, MIN_ZOOM, MAX_ZOOM);
+  const worldX = (anchorX - viewX) / viewScale;
+  const worldY = (anchorY - viewY) / viewScale;
+  viewScale = clamped;
+  viewX = anchorX - worldX * viewScale;
+  viewY = anchorY - worldY * viewScale;
+  applyViewportTransform();
+}
+
+function pointerToTile(
+  clientX: number,
+  clientY: number
+): { cx: number; cy: number; onGrid: boolean } {
+  const rect = $('gridViewport').getBoundingClientRect();
+  const worldX = (clientX - rect.left - viewX) / viewScale;
+  const worldY = (clientY - rect.top - viewY) / viewScale;
+  const cx = (worldX - PAD) / TILE_SIZE;
+  const cy = (worldY - PAD) / TILE_SIZE;
+  const width = grids()[0]?.width ?? WIDTH;
+  const height = grids()[0]?.height ?? HEIGHT;
+  const onGrid = cx >= 0 && cy >= 0 && cx < width && cy < height;
+  return { cx, cy, onGrid };
+}
+
+function tileAt(x: number, y: number): HTMLElement | null {
+  return $('worldGrid').querySelector<HTMLElement>(
+    `.tile[data-x="${x}"][data-y="${y}"]`
+  );
+}
+
+function flashTile(
+  x: number,
+  y: number,
+  kind: 'allow' | 'deny',
+  denyText = 'Denied'
+): void {
+  const tile = tileAt(x, y);
+  if (!tile) return;
+  const cls = kind === 'allow' ? 'flash-allow' : 'flash-deny';
+  tile.classList.remove('flash-allow', 'flash-deny');
+  void tile.offsetWidth;
+  tile.classList.add(cls);
+  window.setTimeout(() => tile.classList.remove(cls), 620);
+  if (kind === 'deny') {
+    const pop = document.createElement('span');
+    pop.className = 'deny-pop';
+    pop.textContent = denyText;
+    tile.appendChild(pop);
+    window.setTimeout(() => pop.remove(), 1000);
+  }
+}
+
+// Roads link only where they were drawn.
+function entitySpan({ kind, x, y, label }: GridEntity): string {
+  return `<span class="entity ${escapeHtml(kind)}">${entityArt(kind, x, y, label ?? '')}</span>`;
+}
+
+function renderGrid(): void {
+  const grid = grids()[0];
+  const width = grid?.width ?? WIDTH;
+  const height = grid?.height ?? HEIGHT;
+  const worldGrid = $('worldGrid');
+  worldGrid.style.setProperty('--cols', String(width));
+  worldGrid.style.setProperty('--tile', `${TILE_SIZE}px`);
+  const entityRows = entities();
+  let html = '';
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const terrain = terrainFor(x, y);
+      const entity = entityRows.find(e => e.x === x && e.y === y);
+      html += `<button class="tile ${terrain}" data-ground="${variantIndex(x, y, 7)}" style="--corners: ${patchCorners(x, y, terrainFor)}" data-x="${x}" data-y="${y}" aria-label="${terrain} tile ${x},${y}">${entity ? entitySpan(entity) : ''}</button>`;
+    }
+  }
+  worldGrid.innerHTML = html;
+  if (
+    !viewInitialized ||
+    width !== lastGridWidth ||
+    height !== lastGridHeight
+  ) {
+    lastGridWidth = width;
+    lastGridHeight = height;
+    resetViewport(width, height);
+  } else {
+    applyViewportTransform();
+  }
+}
+
+function toolIcon(tool: Tool): string {
+  if (tool.group === 'surface') return `<i class="tile ${tool.kind}"></i>`;
+  if (tool.group === 'remove') return `<i>${REMOVE_GLYPH}</i>`;
+  return `<i>${entityArt(tool.id)}</i>`;
+}
+
+function renderToolbar(): void {
+  const bar = $('toolbar');
+  const groups: ToolGroup[] = ['surface', 'structure', 'nature', 'remove'];
+  bar.innerHTML =
+    groups
+      .map(group => TOOLS.filter(t => t.group === group && toolAllowed(t)))
+      .filter(tools => tools.length)
+      .map(
+        tools =>
+          `<div class="tool-group">${tools
+            .map(
+              tool =>
+                `<button class="tool" type="button" data-tool="${tool.id}" aria-pressed="${selectedTool === tool.id}">${toolIcon(tool)}${tool.label}</button>`
+            )
+            .join('')}</div>`
+      )
+      .join('') || '<p>This link is view only.</p>';
+  bar.querySelectorAll<HTMLButtonElement>('[data-tool]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedTool = btn.dataset.tool ?? selectedTool;
+      lastRoad = null;
+      renderToolbar();
+    });
+  });
+}
+
+function renderRole(): void {
+  $('role').hidden = mode === 'owner';
+  $('role').textContent = roleLabel(myScopes);
+}
+
+function renderFeed(): void {
+  const ordered = events().sort((a, b) => {
+    const av = a.createdAt.microsSinceUnixEpoch,
+      bv = b.createdAt.microsSinceUnixEpoch;
+    return av > bv ? -1 : av < bv ? 1 : 0;
+  });
+  const keyNames = new Map(
+    mode === 'owner' ? apiKeyRows().map(key => [key.prefix, key.name]) : []
+  );
+  $('eventFeed').innerHTML = ordered
+    .map(
+      row => `
+    <div class="${row.allowed ? '' : 'denied'}">
+      ${escapeHtml(row.allowed ? row.message : `Denied: ${row.action}`)}
+      <small>${escapeHtml(keyNames.get(row.keyPrefix) ?? row.keyPrefix)}</small>
+    </div>`
+    )
+    .join('');
+}
+
+function renderKeys(): void {
+  if (mode !== 'owner') return;
+  const keys = apiKeyRows()
+    .filter(k => k.owner === colonyId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  $('keyList').innerHTML = keys
+    .filter(key => key.status.tag === 'Active')
+    .map(
+      key => `
+      <div class="key">
+        <b>${escapeHtml(key.name)}</b>
+        <small>${escapeHtml(roleLabel(key.scopes))}</small>
+        <div>
+          <button class="btn" data-rotate="${escapeHtml(key.keyId)}">New link</button>
+          <button class="btn danger" data-revoke="${escapeHtml(key.keyId)}">Revoke</button>
+        </div>
+      </div>`
+    )
+    .join('');
+  $('keyList')
+    .querySelectorAll<HTMLButtonElement>('[data-rotate]')
+    .forEach(b =>
+      b.addEventListener('click', () => void rotateKey(b.dataset.rotate ?? ''))
+    );
+  $('keyList')
+    .querySelectorAll<HTMLButtonElement>('[data-revoke]')
+    .forEach(b =>
+      b.addEventListener('click', () => void revokeKey(b.dataset.revoke ?? ''))
+    );
+}
+
+function renderWorld(): void {
+  renderGrid();
+  renderToolbar();
+  renderRole();
+  renderFeed();
+  renderKeys();
+  renderPresence();
+}
+
+function renderPresence(): void {
+  const people = presenceRows();
+  $('roster').innerHTML = people
+    .filter(p => p.subject !== identityHex)
+    .map(p => {
+      const payload = parsePresencePayload(p.payloadJson);
+      const color = safePresenceColor(payload.color, colorFor(p.subject));
+      return `<div><i class="swatch" style="background:${color}"></i><b>${escapeHtml(payload.name)}</b><small>${escapeHtml(payload.role)}</small></div>`;
+    })
+    .join('');
+  $('rosterCount').textContent = String(people.length || 1);
+
+  const layer = $('cursorLayer');
+  let html = '';
+  for (const p of people) {
+    if (p.subject === identityHex) continue;
+    const payload = parsePresencePayload(p.payloadJson);
+    if (!payload.onGrid) continue;
+    const color = safePresenceColor(payload.color, colorFor(p.subject));
+    const left = PAD + payload.cx * TILE_SIZE;
+    const top = PAD + payload.cy * TILE_SIZE;
+    html += `<div class="cursor" style="left:${left}px;top:${top}px">
+      <svg viewBox="0 0 24 24" fill="${color}" stroke="rgba(0,0,0,.5)" stroke-width="1"><path d="M5 3l14 8-6 1.5L10 20z"/></svg>
+      <span style="background:${color}">${escapeHtml(payload.name)}</span>
+    </div>`;
+  }
+  layer.innerHTML = html;
+}
+
+async function applyTool(x: number, y: number): Promise<void> {
+  const tool = TOOLS.find(t => t.id === selectedTool);
+  if (!tool) return;
+  if (tool.group === 'remove') {
+    await removeAt(x, y);
+    return;
+  }
+  if (!toolAllowed(tool)) {
+    flashTile(x, y, 'deny', 'No access');
+    return;
+  }
+
+  try {
+    if (tool.group === 'surface') {
+      await mutate('terraform', { x, y, terrain: tool.kind });
+      lastRoad = null;
+    } else if (tool.group === 'structure') {
+      if (tool.kind === 'road') {
+        // Link only this tile and the previous one, on both sides.
+        const prev = lastRoad;
+        const toPrev = prev ? stepDirection(x, y, prev.x, prev.y) : '';
+        lastRoad = { x, y };
+        await mutate('build', { x, y, kind: 'road', label: toPrev });
+        if (prev && toPrev) {
+          await mutate('build', {
+            x: prev.x,
+            y: prev.y,
+            kind: 'road',
+            label: stepDirection(prev.x, prev.y, x, y),
+          });
+        }
+      } else {
+        await mutate('build', { x, y, kind: tool.kind });
+        lastRoad = null;
+      }
+    } else {
+      await mutate('plant', { x, y, kind: tool.kind });
+      lastRoad = null;
+    }
+    flashTile(x, y, 'allow');
+  } catch (err) {
+    const message = errorMessage(err);
+    const denied = /scope|denied|forbidden|401|403/i.test(message);
+    const occupied = /occupied|nothing/i.test(message);
+    flashTile(
+      x,
+      y,
+      'deny',
+      denied ? 'No access' : occupied ? 'Blocked' : 'Failed'
+    );
+    if (!denied && !occupied) showError(message);
+  }
+}
+
+async function removeAt(x: number, y: number): Promise<void> {
+  lastRoad = null;
+  const ent = entityAt(x, y);
+  try {
+    if (ent && !isStructure(ent.kind)) {
+      if (!canPlant()) throw new Error('scope_denied');
+      await mutate('clear', { x, y });
+    } else if (ent) {
+      if (!canBuild()) throw new Error('scope_denied');
+      await mutate('unbuild', { x, y });
+    } else {
+      if (!canTerraform()) throw new Error('scope_denied');
+      await mutate('terraform', { x, y, terrain: 'regolith' });
+    }
+    flashTile(x, y, 'allow');
+  } catch (err) {
+    const message = errorMessage(err);
+    const denied = /scope|denied|forbidden|401|403/i.test(message);
+    flashTile(x, y, 'deny', denied ? 'No access' : 'Failed');
+  }
+}
+
+function requiredNumber(body: Record<string, unknown>, field: string): number {
+  const value = body[field];
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new Error(`invalid_${field}`);
+  return value;
+}
+
+function requiredString(body: Record<string, unknown>, field: string): string {
+  const value = body[field];
+  if (typeof value !== 'string') throw new Error(`invalid_${field}`);
+  return value;
+}
+
+async function mutate(
+  action: string,
+  body: Record<string, unknown>
+): Promise<void> {
+  if (mode === 'owner') {
+    const r = requireConn().reducers;
+    const x = requiredNumber(body, 'x');
+    const y = requiredNumber(body, 'y');
+    if (action === 'terraform')
+      await r.terraform({ x, y, terrain: requiredString(body, 'terrain') });
+    else if (action === 'build') {
+      const label = body.label;
+      if (label !== undefined && typeof label !== 'string')
+        throw new Error('invalid_label');
+      await r.build({ x, y, kind: requiredString(body, 'kind'), label });
+    } else if (action === 'plant')
+      await r.plant({ x, y, kind: requiredString(body, 'kind') });
+    else if (action === 'unbuild') await r.unbuild({ x, y });
+    else if (action === 'clear') await r.clear({ x, y });
+    else throw new Error(`unknown_action:${action}`);
+    return;
+  }
+  await colonyRequest(`/api/colony/${action}`, body);
+}
+
+async function colonyRequest(path: string, body: unknown): Promise<void> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${holderKey}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const error =
+      data && typeof data === 'object' && 'error' in data
+        ? String((data as { error: unknown }).error)
+        : `http_${res.status}`;
+    checkAccessLost(error);
+    throw new Error(error);
+  }
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function checkAccessLost(message: string): boolean {
+  if (
+    !/world\.access_denied|revoked|expired|unknown_key|invalid_key|not_member/i.test(
+      message
+    )
+  ) {
+    return false;
+  }
+  showAccessRemoved(message);
+  return true;
+}
+
+let selectedRole = 'collaborator';
+
+function renderRoleGrid(): void {
+  $('roleGrid').innerHTML = ROLES.map(
+    role => `
+    <button class="role-opt" type="button" role="radio" aria-checked="${selectedRole === role.id}" data-role="${role.id}">
+      ${role.name}<small>${role.blurb}</small>
+    </button>`
+  ).join('');
+  $('roleGrid')
+    .querySelectorAll<HTMLButtonElement>('[data-role]')
+    .forEach(b => {
+      b.addEventListener('click', () => {
+        selectedRole = b.dataset.role ?? selectedRole;
+        renderRoleGrid();
+      });
+    });
+}
+
+function shareLink(secret: string): string {
+  return `${location.origin}${location.pathname}#key=${encodeURIComponent(secret)}`;
+}
+
+async function createKey(): Promise<void> {
+  const role = ROLES.find(r => r.id === selectedRole) ?? ROLES[0];
+  const input = document.getElementById(
+    'keyNameInput'
+  ) as HTMLInputElement | null;
+  const name = input?.value.trim() || role.name;
+  try {
+    const result = await requireConn().procedures.apiKeys.createApiKey({
+      name,
+      scopes: role.scopes,
+      metadataJson: JSON.stringify({ role: role.id }),
+      expiresInSeconds: undefined,
+      keyPrefix: undefined,
+    });
+    if (input) input.value = '';
+    showLink(result.key);
+    renderKeys();
+  } catch (err) {
+    showError(errorMessage(err));
+  }
+}
+
+function showLink(secret: string): void {
+  const box = $('linkBox');
+  const link = shareLink(secret);
+  box.hidden = false;
+  box.innerHTML = `
+    <p>Copy it now. It is shown once.</p>
+    <input readonly aria-label="Share link" value="${escapeHtml(link)}" />
+    <button class="btn primary" type="button">Copy</button>`;
+  const copy = box.querySelector('button')!;
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = 'Copied';
+    } catch {
+      box.querySelector('input')!.select();
+      showError('Copy failed. Copy the selected link yourself.');
+    }
+  });
+}
+
+async function rotateKey(keyId: string): Promise<void> {
+  if (!keyId) return;
+  try {
+    const result = await requireConn().procedures.apiKeys.rotateApiKey({
+      keyId,
+      expiresInSeconds: undefined,
+      keyPrefix: undefined,
+    });
+    showLink(result.key);
+    renderKeys();
+  } catch (err) {
+    showError(errorMessage(err));
+  }
+}
+
+async function revokeKey(keyId: string): Promise<void> {
+  if (!keyId) return;
+  try {
+    await requireConn().reducers.apiKeys.revokeApiKey({ keyId });
+  } catch (err) {
+    showError(errorMessage(err));
+  }
+}
+
+function showAccessRemoved(reason: string): void {
+  const overlay = $('accessOverlay');
+  const expired = /expired/i.test(reason);
+  $('overlayTitle').textContent = expired ? 'Link expired' : 'Access removed';
+  $('overlayText').textContent = expired
+    ? 'This share link has expired. Ask the owner for a new one.'
+    : 'The owner revoked this share link.';
+  overlay.hidden = false;
+  accessLost = true;
+  conn?.disconnect();
+  if (keepaliveTimer) {
+    window.clearInterval(keepaliveTimer);
+    keepaliveTimer = null;
+  }
+}
+
+// The module rejects the beat once the key stops working.
+function sendBeat(): void {
+  if (!conn || !colonyId || accessLost) return;
+  lastBeatAt = Date.now();
+  conn.reducers
+    .presenceHeartbeat({
+      scope: colonyId,
+      name: myName,
+      color: myColor,
+      cx: cursor.cx,
+      cy: cursor.cy,
+      onGrid: cursor.onGrid,
+    })
+    .catch(err => {
+      if (!checkAccessLost(errorMessage(err))) console.error(err);
+    });
+}
+
+function queueBeat(): void {
+  const now = Date.now();
+  const wait = HEARTBEAT_MS - (now - lastBeatAt);
+  if (wait <= 0) {
+    sendBeat();
+    return;
+  }
+  if (beatTimer) return;
+  beatTimer = window.setTimeout(() => {
+    beatTimer = null;
+    sendBeat();
+  }, wait);
+}
+
+function startPresence(): void {
+  sendBeat();
+  if (keepaliveTimer) window.clearInterval(keepaliveTimer);
+  keepaliveTimer = window.setInterval(sendBeat, KEEPALIVE_MS);
+}
+
+function tileFromEvent(
+  clientX: number,
+  clientY: number
+): { x: number; y: number } | null {
+  const t = pointerToTile(clientX, clientY);
+  if (!t.onGrid) return null;
+  return { x: Math.floor(t.cx), y: Math.floor(t.cy) };
+}
+function applyAtTile(x: number, y: number, remove: boolean): void {
+  if (remove) void removeAt(x, y);
+  else void applyTool(x, y);
+}
+
+function toggle(id: string, others: string[]): void {
+  const panel = $(id);
+  const open = panel.hidden;
+  for (const o of others) $(o).hidden = true;
+  panel.hidden = !open;
+}
+
+// Use the URL fragment so the bearer key is not sent in the initial HTTP request.
+function joinColony(): void {
+  const raw = ($('joinInput') as HTMLInputElement).value.trim();
+  if (!raw) {
+    showError('Paste a share link or key first');
+    return;
+  }
+  const key = parseShareKey(raw);
+  if (!key) {
+    showError('That link has no key. Paste the whole share link.');
+    return;
+  }
+  history.replaceState(null, '', shareLink(key));
+  location.reload();
+}
+
+function registerUiHandlers(): void {
+  if (controlsWired) return;
+  controlsWired = true;
+
+  const viewport = $('gridViewport');
+  $('zoomOut').addEventListener('click', () =>
+    zoomViewport(viewScale / ZOOM_STEP)
+  );
+  $('zoomIn').addEventListener('click', () =>
+    zoomViewport(viewScale * ZOOM_STEP)
+  );
+  $('resetView').addEventListener('click', () => resetViewport());
+  viewport.addEventListener(
+    'wheel',
+    event => {
+      event.preventDefault();
+      zoomViewport(
+        viewScale * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP),
+        event.clientX,
+        event.clientY
+      );
+    },
+    { passive: false }
+  );
+  viewport.addEventListener('contextmenu', event => event.preventDefault());
+  viewport.addEventListener('mousedown', event => {
+    if (event.button === 1) event.preventDefault();
+  });
+  viewport.addEventListener('pointerdown', event => {
+    const touch = event.pointerType === 'touch';
+    // Left drag paints. Other drags pan.
+    const wantsPan = touch || event.button === 1 || event.button === 2;
+    if (wantsPan) {
+      if (!touch) event.preventDefault();
+      isPanning = true;
+      panMoved = false;
+      panStartClientX = event.clientX;
+      panStartClientY = event.clientY;
+      panStartViewX = viewX;
+      panStartViewY = viewY;
+      viewport.classList.add('panning');
+      viewport.setPointerCapture(event.pointerId);
+      return;
+    }
+    if (event.button !== 0) return;
+    const tile = tileFromEvent(event.clientX, event.clientY);
+    if (!tile) return;
+    isPainting = true;
+    paintRemove = event.ctrlKey || event.metaKey;
+    lastPaintTile = tile;
+    applyAtTile(tile.x, tile.y, paintRemove);
+    viewport.setPointerCapture(event.pointerId);
+  });
+  viewport.addEventListener('pointermove', event => {
+    if (isPanning) {
+      const dx = event.clientX - panStartClientX,
+        dy = event.clientY - panStartClientY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) panMoved = true;
+      viewX = panStartViewX + dx;
+      viewY = panStartViewY + dy;
+      applyViewportTransform();
+    } else if (isPainting) {
+      const tile = tileFromEvent(event.clientX, event.clientY);
+      if (
+        tile &&
+        (!lastPaintTile ||
+          tile.x !== lastPaintTile.x ||
+          tile.y !== lastPaintTile.y)
+      ) {
+        if (lastPaintTile) {
+          for (const point of paintLinePoints(lastPaintTile, tile)) {
+            applyAtTile(point.x, point.y, paintRemove);
+          }
+        } else applyAtTile(tile.x, tile.y, paintRemove);
+        lastPaintTile = tile;
+      }
+    }
+    const t = pointerToTile(event.clientX, event.clientY);
+    cursor = { cx: t.cx, cy: t.cy, onGrid: t.onGrid };
+    queueBeat();
+  });
+  viewport.addEventListener('pointerleave', () => {
+    cursor = { ...cursor, onGrid: false };
+    sendBeat();
+  });
+  const endStroke = (event: PointerEvent): void => {
+    if (isPanning) {
+      isPanning = false;
+      viewport.classList.remove('panning');
+      if (event.pointerType === 'touch' && !panMoved) {
+        const tile = tileFromEvent(event.clientX, event.clientY);
+        if (tile) applyAtTile(tile.x, tile.y, false);
+      }
+    }
+    if (isPainting) {
+      isPainting = false;
+      lastPaintTile = null;
+      lastRoad = null;
+    }
+    if (viewport.hasPointerCapture(event.pointerId))
+      viewport.releasePointerCapture(event.pointerId);
+  };
+  viewport.addEventListener('pointerup', endStroke);
+  viewport.addEventListener('pointercancel', endStroke);
+
+  $('rosterBtn').addEventListener('click', () =>
+    toggle('rosterPanel', ['sharePanel', 'joinPanel', 'logDrawer'])
+  );
+  $('joinBtn').addEventListener('click', () =>
+    toggle('joinPanel', ['sharePanel', 'rosterPanel', 'logDrawer'])
+  );
+  $('shareBtn').addEventListener('click', () =>
+    toggle('sharePanel', ['rosterPanel', 'joinPanel', 'logDrawer'])
+  );
+  $('logBtn').addEventListener('click', () =>
+    toggle('logDrawer', ['rosterPanel', 'sharePanel', 'joinPanel'])
+  );
+  const colorInput = $('myColorInput') as HTMLInputElement;
+  const nameInput = $('myNameInput') as HTMLInputElement;
+  colorInput.value = /^#[0-9a-fA-F]{6}$/.test(myColor) ? myColor : '#59c6d6';
+  nameInput.value = myName;
+  colorInput.addEventListener('input', () => {
+    myColor = colorInput.value;
+    localStorage.setItem(COLOR_KEY, myColor);
+    sendBeat();
+    renderPresence();
+  });
+  nameInput.addEventListener('input', () => {
+    myName = nameInput.value.trim() || `Settler-${identityHex.slice(-4)}`;
+    localStorage.setItem(NAME_KEY, myName);
+    sendBeat();
+    renderPresence();
+  });
+  $('createKeyBtn').addEventListener('click', () => void createKey());
+  $('joinSubmit').addEventListener('click', () => joinColony());
+  ($('joinInput') as HTMLInputElement).addEventListener('keydown', e => {
+    if (e.key === 'Enter') joinColony();
+  });
+  $('resetWorld').addEventListener('click', async () => {
+    try {
+      await requireConn().reducers.resetWorld({});
+    } catch (err) {
+      showError(errorMessage(err));
+    }
+  });
+  $('clearEvents').addEventListener('click', async () => {
+    try {
+      await requireConn().reducers.clearWorldEvents({});
+    } catch (err) {
+      showError(errorMessage(err));
+    }
+  });
+
+  document.addEventListener('pointerdown', event => {
+    const t = event.target as HTMLElement;
+    if (!t.closest('#sharePanel, #shareBtn')) $('sharePanel').hidden = true;
+    if (!t.closest('#rosterPanel, #rosterBtn')) $('rosterPanel').hidden = true;
+    if (!t.closest('#joinPanel, #joinBtn')) $('joinPanel').hidden = true;
+    if (!t.closest('#logDrawer, #logBtn')) $('logDrawer').hidden = true;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      $('sharePanel').hidden = true;
+      $('rosterPanel').hidden = true;
+      $('joinPanel').hidden = true;
+      $('logDrawer').hidden = true;
+    }
+  });
+}
+
+function applyModeChrome(): void {
+  $('shareBtn').hidden = mode !== 'owner';
+  $('drawerFoot').hidden = mode !== 'owner';
+}
+
+async function main(): Promise<void> {
+  setStatus('Connecting');
+  config = await loadServerConfig();
+  const connection = await connect(config);
+  try {
+    await openColony(connection);
+  } catch (err) {
+    if (mode === 'holder' && checkAccessLost(errorMessage(err))) return;
+    connection.disconnect();
+    throw err;
+  }
+}
+
+async function openColony(connection: DbConnection): Promise<void> {
+  myName = loadName();
+  myColor = loadColor();
+
+  const urlKey = shareKeyFromHash(location.hash);
+  if (urlKey) {
+    mode = 'holder';
+    holderKey = urlKey;
+    setStatus('Opening colony');
+    const joined = await connection.procedures.joinColony({ key: holderKey });
+    colonyId = joined.owner;
+    gridId = joined.gridId;
+    myScopes = joined.scopes;
+  } else {
+    mode = 'owner';
+    setStatus('Preparing colony');
+    const r = await connection.procedures.ensureWorld({});
+    colonyId = String(r.owner);
+    gridId = BigInt(r.gridId);
+    myScopes = [SCOPE_VIEW, SCOPE_TERRAFORM, SCOPE_BUILD, SCOPE_PLANT];
+  }
+
+  if (mode === 'holder' && !toolAllowed(TOOLS[0]) && !canBuild() && !canPlant())
+    selectedTool = 'regolith';
+  else if (mode === 'holder') {
+    if (canTerraform()) selectedTool = 'soil';
+    else if (canBuild()) selectedTool = 'dome';
+    else if (canPlant()) selectedTool = 'tree';
+  }
+
+  setStatus('Connected');
+  applyModeChrome();
+  registerRowCallbacks();
+  subscribeToTables();
+  registerUiHandlers();
+  renderRoleGrid();
+  renderWorld();
+  startPresence();
+}
+
+main().catch(err => {
+  console.error(err);
+  setStatus(errorMessage(err));
+  showError(errorMessage(err));
+});

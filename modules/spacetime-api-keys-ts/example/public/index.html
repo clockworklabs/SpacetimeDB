@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="A collaborative SpacetimeDB example for issuing, sharing, scoping, and revoking API keys."
+    />
+    <link rel="icon" href="/assets/logo.svg" />
+    <title>SpacetimeDB Colony</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="gridViewport">
+      <div id="gridStage" class="grid-stage">
+        <div id="worldGrid" class="world-grid"></div>
+        <div id="cursorLayer"></div>
+      </div>
+    </div>
+
+    <header class="topnav">
+      <div class="brand">
+        <a
+          href="https://spacetimedb.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          ><img
+            class="brand-wordmark"
+            src="/assets/brand.svg"
+            alt="SpacetimeDB"
+        /></a>
+        <span class="brand-sub">Colony</span>
+        <span id="role" hidden></span>
+      </div>
+      <span id="connection" role="status" hidden></span>
+      <div class="topnav-actions">
+        <button
+          id="rosterBtn"
+          class="btn"
+          type="button"
+          aria-label="People"
+          title="People"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="9" cy="8" r="3" />
+            <path d="M4 19a5 5 0 0 1 10 0" />
+            <path d="M16 6a3 3 0 0 1 0 6M20 19a5 5 0 0 0-4-4.9" /></svg
+          ><span id="rosterCount"></span>
+        </button>
+        <button
+          id="joinBtn"
+          class="btn"
+          type="button"
+          aria-label="Join"
+          title="Join"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            <path d="M9 16l4-4-4-4M13 12H3" /></svg
+          ><span class="label">Join</span>
+        </button>
+        <button
+          id="shareBtn"
+          class="btn"
+          type="button"
+          aria-label="Share"
+          title="Share"
+          hidden
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="6" cy="12" r="2.5" />
+            <circle cx="18" cy="6" r="2.5" />
+            <circle cx="18" cy="18" r="2.5" />
+            <path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6" /></svg
+          ><span class="label">Share</span>
+        </button>
+        <button
+          id="logBtn"
+          class="btn"
+          type="button"
+          aria-label="Log"
+          title="Log"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M4 12h16M4 18h10" /></svg
+          ><span class="label">Log</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="view-controls">
+      <button id="zoomIn" type="button" aria-label="Zoom in">+</button>
+      <button id="zoomOut" type="button" aria-label="Zoom out">−</button>
+      <button id="resetView" type="button">Fit</button>
+    </div>
+
+    <div id="toolbar" class="toolbar"></div>
+
+    <aside id="sharePanel" class="popover" hidden>
+      <h2>Share this colony</h2>
+      <div
+        id="roleGrid"
+        class="role-grid"
+        role="radiogroup"
+        aria-label="Access"
+      ></div>
+      <input
+        id="keyNameInput"
+        aria-label="Link name"
+        placeholder="Name, e.g. Ava"
+      />
+      <button id="createKeyBtn" class="btn primary" type="button">
+        Create share link
+      </button>
+      <div id="linkBox" class="link-box" hidden></div>
+      <div id="keyList" class="rows"></div>
+    </aside>
+
+    <aside id="rosterPanel" class="popover" hidden>
+      <h2>People here</h2>
+      <div class="you-editor">
+        <input
+          type="color"
+          id="myColorInput"
+          aria-label="Your cursor color"
+          title="Your cursor color"
+        />
+        <input
+          id="myNameInput"
+          aria-label="Your name"
+          placeholder="Your name"
+          maxlength="24"
+        />
+      </div>
+      <div id="roster" class="rows"></div>
+    </aside>
+
+    <aside id="joinPanel" class="popover" hidden>
+      <h2>Join a colony</h2>
+      <input
+        id="joinInput"
+        aria-label="Share link or key"
+        placeholder="Paste a share link or key"
+      />
+      <button id="joinSubmit" class="btn primary" type="button">
+        Join colony
+      </button>
+    </aside>
+
+    <aside id="logDrawer" class="popover log" hidden>
+      <h2>Log</h2>
+      <div id="eventFeed" class="rows"></div>
+      <div id="drawerFoot" class="drawer-foot">
+        <button id="clearEvents" class="btn" type="button">Clear log</button>
+        <button id="resetWorld" class="btn danger" type="button">
+          Reset colony
+        </button>
+      </div>
+    </aside>
+
+    <div id="accessOverlay" class="overlay" role="alert" hidden>
+      <h1 id="overlayTitle"></h1>
+      <p id="overlayText"></p>
+      <a class="btn primary" href="/">Open your own colony</a>
+    </div>
+
+    <div id="toast" class="toast" role="alert"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

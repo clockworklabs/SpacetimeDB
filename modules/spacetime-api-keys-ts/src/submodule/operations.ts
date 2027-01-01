@@ -1,0 +1,761 @@
+import { Timestamp } from 'spacetimedb';
+import {
+  Range,
+  SenderError,
+  type Infer,
+  type ArrayBuilder,
+  type ProcedureExport,
+  type ReducerExport,
+  type ViewCtx,
+  type ViewExport,
+} from 'spacetimedb/server';
+import {
+  ApiKeyStatus,
+  apiKey,
+  apiKeyCreateResult,
+  apiKeySummary,
+  apiKeySweepTick,
+  apiKeyUsageSummary,
+  spacetimedb,
+  t,
+  type ViewModuleCtx,
+  type WriteCtx,
+} from './schema.js';
+import { isAdmin, requireAdmin } from './auth.js';
+import { errors } from '../errors.js';
+import {
+  deriveKeySecret,
+  extractLookupPrefix,
+  formatApiKey,
+  hashApiKey,
+  keyPrefixOf,
+  matchesApiKeyHash,
+  hasScope,
+} from '../keys.js';
+
+const DEFAULT_KEY_PREFIX = 'stdb_live';
+const MAX_NAME_LENGTH = 120;
+const MAX_OWNER_LENGTH = 256;
+const MAX_SCOPE_LENGTH = 128;
+const MAX_SCOPES = 128;
+const MAX_METADATA_JSON_LENGTH = 8192;
+const MAX_RAW_KEY_LENGTH = 128;
+const MAX_ACTIVE_KEYS_PER_OWNER = 50;
+const MAX_EXPIRATION_SECONDS = 60 * 60 * 24 * 365 * 10;
+const MIN_SECRET_LENGTH = 32;
+const MIN_RETENTION_SECONDS = 60 * 60;
+const DEFAULT_RETENTION_SECONDS = 60 * 60 * 24 * 30;
+const SWEEP_BATCH = 5000;
+const ONE_SECOND_MICROS = 1_000_000n;
+
+type ApiKeyRow = Infer<typeof apiKey.rowType>;
+
+export type CreateApiKeyArgs = {
+  owner: string;
+  name: string;
+  scopes: string[];
+  metadataJson?: string | undefined;
+  expiresInSeconds?: number | undefined;
+  keyPrefix?: string | undefined;
+};
+
+export type VerifyApiKeyArgs = {
+  key: string;
+  requiredScope?: string | undefined;
+  action?: string | undefined;
+};
+
+type DenialReason =
+  | 'invalid_key'
+  | 'unknown_key'
+  | 'revoked'
+  | 'expired'
+  | 'scope_denied';
+
+export type ApiKeyVerifyResult =
+  | {
+      allowed: true;
+      reason: 'allowed';
+      keyId: string;
+      prefix: string;
+      owner: string;
+      scopes: string[];
+      metadataJson: string | undefined;
+    }
+  | {
+      allowed: false;
+      reason: DenialReason;
+      prefix: string | undefined;
+      /** Set when the key is real but revoked, expired, or missing the scope. */
+      owner: string | undefined;
+    };
+
+function throwSenderError(message: string): never {
+  throw new SenderError(message);
+}
+
+function takeRows<T>(rows: Iterable<T>, limit: number): T[] {
+  const out: T[] = [];
+  for (const row of rows) {
+    if (out.length >= limit) break;
+    out.push(row);
+  }
+  return out;
+}
+
+function generateRawKey(ctx: WriteCtx, keyPrefix: string) {
+  const cfg = ctx.db.apiKeyConfig.singleton.find(true);
+  if (!cfg) throwSenderError(errors.configMissing);
+  const counter = cfg.counter + 1n;
+  ctx.db.apiKeyConfig.singleton.update({ ...cfg, counter });
+  return formatApiKey(
+    keyPrefix,
+    deriveKeySecret(cfg.secret, counter, ctx.timestamp.microsSinceUnixEpoch)
+  );
+}
+
+function normalizeKeyPrefix(prefix: string | undefined): string {
+  const value = (prefix ?? DEFAULT_KEY_PREFIX).trim();
+  if (!/^[A-Za-z][A-Za-z0-9_]{1,31}$/.test(value)) {
+    throwSenderError(errors.invalidKeyPrefix);
+  }
+  return value;
+}
+
+function normalizeName(name: string): string {
+  const value = name.trim().replace(/\s+/g, ' ');
+  if (value.length === 0 || value.length > MAX_NAME_LENGTH) {
+    throwSenderError(errors.invalidName);
+  }
+  return value;
+}
+
+function normalizeOwner(owner: string): string {
+  const value = owner.trim();
+  if (value.length === 0 || value.length > MAX_OWNER_LENGTH) {
+    throwSenderError(errors.invalidOwner);
+  }
+  return value;
+}
+
+function normalizeAction(
+  action: string | undefined,
+  requiredScope: string | undefined
+): string {
+  const value = (action ?? requiredScope ?? 'verify').trim();
+  if (value.length === 0 || value.length > MAX_SCOPE_LENGTH) {
+    throwSenderError(errors.invalidAction);
+  }
+  return value;
+}
+
+function normalizeScope(raw: string, error: string): string {
+  const value = raw.trim();
+  if (value.length > MAX_SCOPE_LENGTH || !/^[A-Za-z0-9:_*.-]+$/.test(value)) {
+    throwSenderError(error);
+  }
+  return value;
+}
+
+function normalizeScopes(scopes: string[]): string[] {
+  if (!scopes.length || scopes.length > MAX_SCOPES) {
+    throwSenderError(errors.invalidScopes);
+  }
+  return [
+    ...new Set(
+      scopes.map(scope => normalizeScope(scope, errors.invalidScopes))
+    ),
+  ];
+}
+
+function normalizeMetadataJson(
+  metadataJson: string | undefined
+): string | undefined {
+  if (metadataJson === undefined) return undefined;
+  const value = metadataJson.trim();
+  if (value.length === 0) return undefined;
+  if (value.length > MAX_METADATA_JSON_LENGTH)
+    throwSenderError(errors.invalidMetadataJson);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throwSenderError(errors.invalidMetadataJson);
+  }
+  if (parsed === null || Array.isArray(parsed) || typeof parsed !== 'object') {
+    throwSenderError(errors.invalidMetadataJson);
+  }
+  return JSON.stringify(parsed);
+}
+
+function expiresAtFromSeconds(
+  ctx: WriteCtx,
+  expiresInSeconds: number | undefined
+): Timestamp | undefined {
+  if (expiresInSeconds === undefined) return undefined;
+  if (
+    !Number.isInteger(expiresInSeconds) ||
+    expiresInSeconds <= 0 ||
+    expiresInSeconds > MAX_EXPIRATION_SECONDS
+  ) {
+    throwSenderError(errors.invalidExpiresInSeconds);
+  }
+  return new Timestamp(
+    ctx.timestamp.microsSinceUnixEpoch +
+      BigInt(expiresInSeconds) * ONE_SECOND_MICROS
+  );
+}
+
+function isExpired(row: ApiKeyRow, now: Timestamp): boolean {
+  return (
+    row.expiresAt !== undefined &&
+    row.expiresAt.microsSinceUnixEpoch <= now.microsSinceUnixEpoch
+  );
+}
+
+function markExpired(ctx: WriteCtx, row: ApiKeyRow): void {
+  ctx.db.apiKey.keyId.update({
+    ...row,
+    status: ApiKeyStatus.Expired,
+    updatedAt: ctx.timestamp,
+  });
+}
+
+function toSummary(row: ApiKeyRow) {
+  return {
+    keyId: row.keyId,
+    prefix: row.prefix,
+    owner: row.owner,
+    name: row.name,
+    scopes: row.scopes,
+    metadataJson: row.metadataJson,
+    status: row.status,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    lastUsedAt: row.lastUsedAt,
+    revokedAt: row.revokedAt,
+  };
+}
+
+function toCreateResult(row: ApiKeyRow, key: string) {
+  return {
+    keyId: row.keyId,
+    key,
+    prefix: row.prefix,
+    owner: row.owner,
+    name: row.name,
+    scopes: row.scopes,
+    metadataJson: row.metadataJson,
+    status: row.status,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+  };
+}
+
+function recordUsage(
+  ctx: WriteCtx,
+  args: {
+    keyId?: string | undefined;
+    prefix?: string | undefined;
+    owner?: string | undefined;
+    action: string;
+    allowed: boolean;
+    reason: string;
+  }
+): void {
+  ctx.db.apiKeyUsage.insert({
+    usageId: 0n,
+    keyId: args.keyId ?? '',
+    prefix: args.prefix ?? '',
+    owner: args.owner ?? '',
+    action: args.action,
+    allowed: args.allowed,
+    reason: args.reason,
+    usedAt: ctx.timestamp,
+    usedAtOrder: -ctx.timestamp.microsSinceUnixEpoch,
+  });
+}
+
+export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
+  const owner = normalizeOwner(args.owner);
+  const name = normalizeName(args.name);
+  const scopes = normalizeScopes(args.scopes);
+  const metadataJson = normalizeMetadataJson(args.metadataJson);
+  const expiresAt = expiresAtFromSeconds(ctx, args.expiresInSeconds);
+  const keyPrefix = normalizeKeyPrefix(args.keyPrefix);
+  let activeKeys = 0;
+  for (const row of [
+    ...ctx.db.apiKey.byOwnerStatus.filter([owner, ApiKeyStatus.Active]),
+  ]) {
+    if (isExpired(row, ctx.timestamp)) {
+      markExpired(ctx, row);
+    } else if (++activeKeys >= MAX_ACTIVE_KEYS_PER_OWNER) {
+      throwSenderError(errors.activeKeyLimitReached);
+    }
+  }
+  const { key, prefix } = generateRawKey(ctx, keyPrefix);
+  const keyId = `ak_${ctx.newUuidV7().toString()}`;
+  const row = ctx.db.apiKey.insert({
+    keyId,
+    prefix,
+    hash: hashApiKey(key),
+    owner,
+    name,
+    scopes,
+    metadataJson,
+    status: ApiKeyStatus.Active,
+    createdAt: ctx.timestamp,
+    createdAtOrder: -ctx.timestamp.microsSinceUnixEpoch,
+    updatedAt: ctx.timestamp,
+    expiresAt,
+    lastUsedAt: undefined,
+    revokedAt: undefined,
+  });
+  recordUsage(ctx, {
+    keyId: row.keyId,
+    prefix: row.prefix,
+    owner: row.owner,
+    action: 'create',
+    allowed: true,
+    reason: 'created',
+  });
+  return toCreateResult(row, key);
+}
+
+function denied(
+  ctx: WriteCtx,
+  args: {
+    keyId?: string | undefined;
+    prefix?: string | undefined;
+    owner?: string | undefined;
+    action: string;
+    reason: DenialReason;
+    record?: boolean | undefined;
+  }
+): ApiKeyVerifyResult {
+  if (args.record !== false) recordUsage(ctx, { ...args, allowed: false });
+  return {
+    allowed: false,
+    reason: args.reason,
+    prefix: args.prefix,
+    // An invalid key proves only that the caller has its prefix.
+    owner: args.reason === 'invalid_key' ? undefined : args.owner,
+  };
+}
+
+export function verifyApiKey(
+  ctx: WriteCtx,
+  args: VerifyApiKeyArgs
+): ApiKeyVerifyResult {
+  const requiredScope =
+    args.requiredScope === undefined
+      ? undefined
+      : normalizeScope(args.requiredScope, errors.invalidRequiredScope);
+  const action = normalizeAction(args.action, requiredScope);
+  const key = args.key.trim();
+  if (key.length === 0 || key.length > MAX_RAW_KEY_LENGTH) {
+    return denied(ctx, { action, reason: 'invalid_key', record: false });
+  }
+  const prefix = extractLookupPrefix(key);
+  if (prefix === undefined) {
+    return denied(ctx, { action, reason: 'invalid_key', record: false });
+  }
+  const row = ctx.db.apiKey.prefix.find(prefix);
+  if (!row) {
+    return denied(ctx, {
+      prefix,
+      action,
+      reason: 'unknown_key',
+      record: false,
+    });
+  }
+  if (!matchesApiKeyHash(key, row.hash)) {
+    return denied(ctx, {
+      keyId: row.keyId,
+      prefix: row.prefix,
+      owner: row.owner,
+      action,
+      reason: 'invalid_key',
+    });
+  }
+  if (row.status.tag === 'Revoked') {
+    return denied(ctx, {
+      keyId: row.keyId,
+      prefix: row.prefix,
+      owner: row.owner,
+      action,
+      reason: 'revoked',
+    });
+  }
+  if (row.status.tag === 'Expired' || isExpired(row, ctx.timestamp)) {
+    if (row.status.tag === 'Active') markExpired(ctx, row);
+    return denied(ctx, {
+      keyId: row.keyId,
+      prefix: row.prefix,
+      owner: row.owner,
+      action,
+      reason: 'expired',
+    });
+  }
+  if (!hasScope(row.scopes, requiredScope)) {
+    return denied(ctx, {
+      keyId: row.keyId,
+      prefix: row.prefix,
+      owner: row.owner,
+      action,
+      reason: 'scope_denied',
+    });
+  }
+  ctx.db.apiKey.keyId.update({
+    ...row,
+    lastUsedAt: ctx.timestamp,
+  });
+  recordUsage(ctx, {
+    keyId: row.keyId,
+    prefix: row.prefix,
+    owner: row.owner,
+    action,
+    allowed: true,
+    reason: 'allowed',
+  });
+  return {
+    allowed: true,
+    reason: 'allowed',
+    keyId: row.keyId,
+    prefix: row.prefix,
+    owner: row.owner,
+    scopes: row.scopes,
+    metadataJson: row.metadataJson,
+  };
+}
+
+function canManageKey(ctx: WriteCtx, row: ApiKeyRow, owner: string) {
+  return row.owner === owner || isAdmin(ctx);
+}
+
+export function revokeApiKeyInTx(
+  ctx: WriteCtx,
+  args: { keyId: string; owner?: string | undefined }
+): void {
+  const keyId = args.keyId.trim();
+  if (!keyId) throwSenderError(errors.invalidKeyId);
+  const row = ctx.db.apiKey.keyId.find(keyId);
+  if (!row) throwSenderError(errors.notFound);
+  const owner = normalizeOwner(args.owner ?? ctx.sender.toHexString());
+  if (!canManageKey(ctx, row, owner)) throwSenderError(errors.notAuthorized);
+  if (row.status.tag === 'Revoked') return;
+  ctx.db.apiKey.keyId.update({
+    ...row,
+    status: ApiKeyStatus.Revoked,
+    updatedAt: ctx.timestamp,
+    revokedAt: ctx.timestamp,
+  });
+  recordUsage(ctx, {
+    keyId: row.keyId,
+    prefix: row.prefix,
+    owner: row.owner,
+    action: 'revoke',
+    allowed: true,
+    reason: 'revoked',
+  });
+}
+
+export function rotateApiKeyInTx(
+  ctx: WriteCtx,
+  args: {
+    keyId: string;
+    owner?: string | undefined;
+    expiresInSeconds?: number | undefined;
+    keyPrefix?: string | undefined;
+  }
+) {
+  const keyId = args.keyId.trim();
+  if (!keyId) throwSenderError(errors.invalidKeyId);
+  const row = ctx.db.apiKey.keyId.find(keyId);
+  if (!row) throwSenderError(errors.notFound);
+  const owner = normalizeOwner(args.owner ?? ctx.sender.toHexString());
+  if (!canManageKey(ctx, row, owner)) throwSenderError(errors.notAuthorized);
+  // Only live keys rotate, so rotation never revives a key or exceeds the cap.
+  if (row.status.tag === 'Revoked') throwSenderError(errors.keyRevoked);
+  if (row.status.tag === 'Expired' || isExpired(row, ctx.timestamp)) {
+    throwSenderError(errors.keyExpired);
+  }
+  const keyPrefix = normalizeKeyPrefix(
+    args.keyPrefix ?? keyPrefixOf(row.prefix)
+  );
+  const expiresAt =
+    args.expiresInSeconds === undefined
+      ? row.expiresAt
+      : expiresAtFromSeconds(ctx, args.expiresInSeconds);
+  const { key, prefix } = generateRawKey(ctx, keyPrefix);
+  const updated = {
+    ...row,
+    prefix,
+    hash: hashApiKey(key),
+    updatedAt: ctx.timestamp,
+    expiresAt,
+    lastUsedAt: undefined,
+  };
+  ctx.db.apiKey.keyId.update(updated);
+  recordUsage(ctx, {
+    keyId: row.keyId,
+    prefix,
+    owner: row.owner,
+    action: 'rotate',
+    allowed: true,
+    reason: 'rotated',
+  });
+  return toCreateResult(updated, key);
+}
+
+const createApiKeyArgs = {
+  name: t.string(),
+  scopes: t.array(t.string()),
+  metadataJson: t.option(t.string()),
+  expiresInSeconds: t.option(t.u32()),
+  keyPrefix: t.option(t.string()),
+};
+export const createApiKey: ProcedureExport<
+  typeof spacetimedb.schemaType,
+  typeof createApiKeyArgs,
+  typeof apiKeyCreateResult
+> = spacetimedb.procedure(createApiKeyArgs, apiKeyCreateResult, (ctx, args) =>
+  ctx.withTx(tx =>
+    createApiKeyInTx(tx, {
+      ...args,
+      owner: ctx.sender.toHexString(),
+    })
+  )
+);
+
+const createApiKeyForOwnerArgs = {
+  owner: t.string(),
+  ...createApiKeyArgs,
+};
+export const createApiKeyForOwner: ProcedureExport<
+  typeof spacetimedb.schemaType,
+  typeof createApiKeyForOwnerArgs,
+  typeof apiKeyCreateResult
+> = spacetimedb.procedure(
+  createApiKeyForOwnerArgs,
+  apiKeyCreateResult,
+  (ctx, args) =>
+    ctx.withTx(tx => {
+      requireAdmin(tx);
+      return createApiKeyInTx(tx, args);
+    })
+);
+
+const rotateApiKeyArgs = {
+  keyId: t.string(),
+  expiresInSeconds: t.option(t.u32()),
+  keyPrefix: t.option(t.string()),
+};
+export const rotateApiKey: ProcedureExport<
+  typeof spacetimedb.schemaType,
+  typeof rotateApiKeyArgs,
+  typeof apiKeyCreateResult
+> = spacetimedb.procedure(rotateApiKeyArgs, apiKeyCreateResult, (ctx, args) =>
+  ctx.withTx(tx =>
+    rotateApiKeyInTx(tx, {
+      keyId: args.keyId,
+      owner: ctx.sender.toHexString(),
+      expiresInSeconds: args.expiresInSeconds,
+      keyPrefix: args.keyPrefix,
+    })
+  )
+);
+
+const revokeApiKeyArgs = { keyId: t.string() };
+export const revokeApiKey: ReducerExport<
+  typeof spacetimedb.schemaType,
+  typeof revokeApiKeyArgs
+> = spacetimedb.reducer(revokeApiKeyArgs, (ctx, args) => {
+  revokeApiKeyInTx(ctx, {
+    keyId: args.keyId,
+    owner: ctx.sender.toHexString(),
+  });
+});
+
+const setApiKeysConfigArgs = {
+  /** Required on the first call. Generate it outside the module. */
+  secret: t.option(t.string()),
+  retentionSeconds: t.option(t.u32()),
+};
+export const setApiKeysConfig: ReducerExport<
+  typeof spacetimedb.schemaType,
+  typeof setApiKeysConfigArgs
+> = spacetimedb.reducer(setApiKeysConfigArgs, (ctx, args) => {
+  requireAdmin(ctx);
+  const existing = ctx.db.apiKeyConfig.singleton.find(true);
+  const secret = args.secret ?? existing?.secret;
+  if (secret === undefined) throwSenderError(errors.secretRequired);
+  if (secret.length < MIN_SECRET_LENGTH) {
+    throwSenderError(errors.invalidSecret);
+  }
+  const retentionSeconds =
+    args.retentionSeconds ??
+    existing?.retentionSeconds ??
+    DEFAULT_RETENTION_SECONDS;
+  if (
+    retentionSeconds < MIN_RETENTION_SECONDS ||
+    retentionSeconds > MAX_EXPIRATION_SECONDS
+  ) {
+    throwSenderError(errors.invalidRetentionSeconds);
+  }
+  const row = {
+    singleton: true,
+    secret,
+    counter: existing?.counter ?? 0n,
+    retentionSeconds,
+    updatedAt: ctx.timestamp,
+  };
+  if (existing) ctx.db.apiKeyConfig.singleton.update(row);
+  else ctx.db.apiKeyConfig.insert(row);
+});
+
+const addApiKeysAdminArgs = { identity: t.identity() };
+export const addApiKeysAdmin: ReducerExport<
+  typeof spacetimedb.schemaType,
+  typeof addApiKeysAdminArgs
+> = spacetimedb.reducer(addApiKeysAdminArgs, (ctx, args) => {
+  requireAdmin(ctx);
+  if (ctx.db.apiKeyAdminIdentity.identity.find(args.identity) == null) {
+    ctx.db.apiKeyAdminIdentity.insert({
+      identity: args.identity,
+      addedAt: ctx.timestamp,
+    });
+  }
+});
+
+const removeApiKeysAdminArgs = { identity: t.identity() };
+export const removeApiKeysAdmin: ReducerExport<
+  typeof spacetimedb.schemaType,
+  typeof removeApiKeysAdminArgs
+> = spacetimedb.reducer(removeApiKeysAdminArgs, (ctx, args) => {
+  requireAdmin(ctx);
+  const row = ctx.db.apiKeyAdminIdentity.identity.find(args.identity);
+  if (!row) return;
+  if (ctx.db.apiKeyAdminIdentity.count() <= 1n) {
+    throwSenderError(errors.cannotRemoveLastAdmin);
+  }
+  ctx.db.apiKeyAdminIdentity.delete(row);
+});
+
+const apiKeysSweepArgs: { arg: typeof apiKeySweepTick.rowType } = {
+  arg: apiKeySweepTick.rowType,
+};
+export function sweep(ctx: WriteCtx): void {
+  const expired = new Range(
+    { tag: 'included', value: new Timestamp(0n) },
+    { tag: 'included', value: ctx.timestamp }
+  );
+  for (const row of takeRows(
+    ctx.db.apiKey.byStatusExpiresAt.filter([ApiKeyStatus.Active, expired]),
+    SWEEP_BATCH
+  ))
+    markExpired(ctx, row);
+
+  const retention =
+    ctx.db.apiKeyConfig.singleton.find(true)?.retentionSeconds ??
+    DEFAULT_RETENTION_SECONDS;
+  const cutoff = new Range(undefined, {
+    tag: 'included',
+    value: new Timestamp(
+      ctx.timestamp.microsSinceUnixEpoch - BigInt(retention) * ONE_SECOND_MICROS
+    ),
+  });
+  for (const row of takeRows(
+    ctx.db.apiKeyUsage.usedAt.filter(cutoff),
+    SWEEP_BATCH
+  )) {
+    ctx.db.apiKeyUsage.delete(row);
+  }
+  for (const status of [ApiKeyStatus.Revoked, ApiKeyStatus.Expired]) {
+    for (const row of takeRows(
+      ctx.db.apiKey.byStatusUpdatedAt.filter([status, cutoff]),
+      SWEEP_BATCH
+    )) {
+      ctx.db.apiKey.delete(row);
+    }
+  }
+}
+
+export const apiKeysSweep: ReducerExport<
+  typeof spacetimedb.schemaType,
+  typeof apiKeysSweepArgs
+> = spacetimedb.reducer(
+  { onSchedule: apiKeySweepTick },
+  apiKeysSweepArgs,
+  ctx => sweep(ctx)
+);
+
+function* ownerKeys(ctx: ViewModuleCtx, owner: string) {
+  for (const status of [
+    ApiKeyStatus.Active,
+    ApiKeyStatus.Expired,
+    ApiKeyStatus.Revoked,
+  ]) {
+    yield* ctx.db.apiKey.byOwnerStatus.filter([owner, status]);
+  }
+}
+
+const myApiKeysResult: ArrayBuilder<typeof apiKeySummary> =
+  t.array(apiKeySummary);
+export const myApiKeys: ViewExport<
+  (ctx: ViewCtx<typeof spacetimedb.schemaType>) => Infer<typeof myApiKeysResult>
+> = spacetimedb.view(
+  { name: 'my_api_keys', public: true },
+  myApiKeysResult,
+  ctx => {
+    return takeRows(ownerKeys(ctx, ctx.sender.toHexString()), 500).map(
+      toSummary
+    );
+  }
+);
+
+const apiKeysAdminResult: ArrayBuilder<typeof apiKeySummary> =
+  t.array(apiKeySummary);
+export const apiKeysAdmin: ViewExport<
+  (
+    ctx: ViewCtx<typeof spacetimedb.schemaType>
+  ) => Infer<typeof apiKeysAdminResult>
+> = spacetimedb.view(
+  { name: 'api_keys_admin', public: true },
+  apiKeysAdminResult,
+  (ctx: ViewModuleCtx) => {
+    if (!isAdmin(ctx)) return [];
+    const rows = takeRows(
+      ctx.db.apiKey.createdAtOrder.filter(new Range()),
+      200
+    );
+    return rows.map(toSummary);
+  }
+);
+
+const apiKeyUsageAdminResult: ArrayBuilder<typeof apiKeyUsageSummary> =
+  t.array(apiKeyUsageSummary);
+export const apiKeyUsageAdmin: ViewExport<
+  (
+    ctx: ViewCtx<typeof spacetimedb.schemaType>
+  ) => Infer<typeof apiKeyUsageAdminResult>
+> = spacetimedb.view(
+  { name: 'api_key_usage_admin', public: true },
+  apiKeyUsageAdminResult,
+  (ctx: ViewModuleCtx) => {
+    if (!isAdmin(ctx)) return [];
+    return takeRows(
+      ctx.db.apiKeyUsage.usedAtOrder.filter(new Range()),
+      100
+    ).map(row => ({
+      usageId: row.usageId,
+      keyId: row.keyId,
+      prefix: row.prefix,
+      owner: row.owner,
+      action: row.action,
+      allowed: row.allowed,
+      reason: row.reason,
+      usedAt: row.usedAt,
+    }));
+  }
+);
