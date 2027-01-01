@@ -920,8 +920,8 @@ impl AsyncWrite for AsyncBufWriter<'_> {
 mod tests {
     use super::{default_page_pool, BufPool, ObjectProvider, SnapshotFetcher};
     use crate::{
-        v0, Snapshot, SnapshotError, SnapshotRepository, TableEntry, CURRENT_MODULE_ABI_VERSION,
-        CURRENT_SNAPSHOT_VERSION, MAGIC, ZERO_HASH_DENOTING_ABSENT_PAGE,
+        v0, Snapshot, SnapshotError, SnapshotRepository, TableEntry, CURRENT_MODULE_ABI_VERSION, MAGIC,
+        ZERO_HASH_DENOTING_ABSENT_PAGE,
     };
     use pretty_assertions::assert_matches;
     use spacetimedb_lib::Identity;
@@ -936,9 +936,10 @@ mod tests {
     use zstd_framed::AsyncZstdWriter;
 
     const ZEROES: &[u8] = &[0; 32];
+    // Tests wrap this in `Snapshot::V0`, so its version is V0's, not the current one.
     const DUMMY_SNAPSHOT: v0::Snapshot = v0::Snapshot {
         magic: MAGIC,
-        version: CURRENT_SNAPSHOT_VERSION,
+        version: v0::SNAPSHOT_VERSION,
         database_identity: Identity::ZERO,
         replica_id: 1,
         module_abi_version: CURRENT_MODULE_ABI_VERSION,

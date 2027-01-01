@@ -22,7 +22,7 @@ use spacetimedb_lib::{
 };
 use spacetimedb_paths::server::SnapshotDirPath;
 use spacetimedb_primitives::{IndexId, TableId};
-use spacetimedb_sats::{Deserialize, Serialize};
+use spacetimedb_sats::{AlgebraicValue, Deserialize, Serialize};
 use spacetimedb_table::{
     page_pool::PagePool,
     table::Table,
@@ -37,7 +37,7 @@ use crate::{
 pub const SNAPSHOT_VERSION: u8 = 2;
 
 /// What a [`PersistedIndex`] holds the entries of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum IndexTarget {
     /// The index with this ID.
     Index(IndexId),
@@ -184,7 +184,7 @@ impl Snapshot {
             .collect())
     }
 
-    /// Writes the blobs and table pages of this snapshot into `repo`,
+    /// Writes the blobs, table pages and index runs of this snapshot into `repo`,
     /// hardlinking them from `parent` when it holds them.
     ///
     /// Only a version 2 `parent` is used: a snapshot hardlinks objects only within a version.
@@ -207,13 +207,17 @@ impl Snapshot {
             counter,
             blobs,
         )?;
+        let mut tables: Vec<&'db mut Table> = tables.collect();
         common::write_tables(
             &repo.pages,
             parent.map(|parent| &parent.pages),
             |entry| self.base.tables.push(entry),
             counter,
-            tables,
+            tables.iter_mut().map(|table| &mut **table),
         )?;
+        for table in tables {
+            write_table_indexes(repo, parent, table, counter, |index| self.indexes.push(index))?;
+        }
 
         Ok(())
     }
@@ -392,6 +396,186 @@ impl SnapshotRepo {
             }
         }
     }
+}
+
+/// Persists every index of `table`, and its pointer map if it has one, as runs in `repo`,
+/// and hands each to `on_index`. Only tiered tables are persisted.
+///
+/// A run recorded as unmodified is reused if it is empty or `parent` holds its root,
+/// hardlinking its pages from `parent`. Otherwise a new run is written from the in-memory entries,
+/// and recorded as unmodified.
+///
+/// A table with an index that cannot be persisted, such as a hash index, gets no persisted indexes,
+/// so restore rebuilds all of them from its rows.
+fn write_table_indexes(
+    repo: &SnapshotRepo,
+    parent: Option<&SnapshotRepo>,
+    table: &mut Table,
+    counter: &mut CountCreated,
+    mut on_index: impl FnMut(PersistedIndex),
+) -> Result<(), SnapshotError> {
+    if !table.is_tiered() {
+        return Ok(());
+    }
+    if table.indexes.values().any(|index| index.iter_entries().is_none()) {
+        log::debug!(
+            "not persisting the indexes of table {}: it has an index that cannot be persisted",
+            table.schema.table_id
+        );
+        return Ok(());
+    }
+    let table_id = table.schema.table_id;
+    let persisted = |target, root| PersistedIndex {
+        table_id,
+        target,
+        format_version: run::FORMAT_VERSION,
+        data: IndexData::from_root(root),
+    };
+
+    let mut index_roots = Vec::with_capacity(table.indexes.len());
+    for (&index_id, index) in &table.indexes {
+        let reused = table
+            .unmodified_index_run(index_id)
+            .filter(|&root| reuse_run(repo, parent, root, counter));
+        let root = match reused {
+            Some(root) => root,
+            None => {
+                let entries = index.iter_entries().expect("checked that every index can be persisted");
+                write_run(repo, parent, entries.map(|(key, ptr)| (key, ptr.0)), counter)?
+            }
+        };
+        on_index(persisted(IndexTarget::Index(index_id), root));
+        index_roots.push((index_id, root));
+    }
+    for (index_id, root) in index_roots {
+        table.set_unmodified_index_run(index_id, root);
+    }
+
+    if let Some(entries) = table.pointer_map_entries() {
+        let reused = table
+            .unmodified_pointer_map_run()
+            .filter(|&root| reuse_run(repo, parent, root, counter));
+        let root = match reused {
+            Some(root) => root,
+            None => {
+                let entries = entries.into_iter().map(|(hash, row)| (AlgebraicValue::U64(hash), row));
+                write_run(repo, parent, entries, counter)?
+            }
+        };
+        on_index(persisted(IndexTarget::PointerMap, root));
+        table.set_unmodified_pointer_map_run(root);
+    }
+
+    Ok(())
+}
+
+/// Writes `entries`, in physical-key order, as a run in `repo`, hardlinking each page from `parent`
+/// if it holds it, and returns the run's root.
+///
+/// Each page is stored after the pages it points to.
+fn write_run(
+    repo: &SnapshotRepo,
+    parent: Option<&SnapshotRepo>,
+    entries: impl Iterator<Item = (AlgebraicValue, u64)>,
+    counter: &mut CountCreated,
+) -> Result<Option<IndexPageHash>, SnapshotError> {
+    let mut writer = run::RunWriter::new(|hash: IndexPageHash, page: &[u8]| {
+        repo.indexes
+            .hardlink_or_write(
+                parent.map(|parent| &parent.indexes),
+                hash.as_bytes(),
+                || Ok(page),
+                counter,
+            )
+            .map_err(|cause| SnapshotError::WriteObject {
+                ty: ObjectType::Index(hash.into()),
+                dest_repo: repo.indexes.root().to_path_buf(),
+                source_repo: parent.map(|parent| parent.indexes.root().to_path_buf()),
+                cause,
+            })
+    });
+    for (key, row) in entries {
+        writer.push(key, row)?;
+    }
+    writer.finish()
+}
+
+/// Hardlinks every page of the run rooted at `root` from `parent` into `repo`.
+///
+/// Returns whether `repo` now holds the whole run, which it does trivially for an empty run.
+/// Returns `false` if there is no `parent` or it lacks a page, and the caller then writes a new run.
+///
+/// A stored page means every page under it is stored, so checking the root is enough to decide,
+/// but each page must still be linked. Directory pages are read to find their children.
+/// All leaves of a run are at the same depth, so leaves are linked without being read.
+fn reuse_run(
+    repo: &SnapshotRepo,
+    parent: Option<&SnapshotRepo>,
+    root: Option<IndexPageHash>,
+    counter: &mut CountCreated,
+) -> bool {
+    let Some(root) = root else {
+        return true;
+    };
+    let Some(parent) = parent else {
+        return false;
+    };
+    if !parent.indexes.contains_entry(root.as_bytes()) {
+        return false;
+    }
+
+    let link = |hash: IndexPageHash, counter: &mut CountCreated| -> io::Result<bool> {
+        if repo.indexes.contains_entry(hash.as_bytes()) {
+            return Ok(true);
+        }
+        let linked = repo.indexes.try_hardlink_from(&parent.indexes, hash.as_bytes())?;
+        if linked {
+            counter.objects_hardlinked += 1;
+        }
+        Ok(linked)
+    };
+
+    let mut stack = vec![(root, 0u32)];
+    let mut leaf_depth = None;
+    // Each iteration links one page, and a run is finite.
+    while let Some((hash, depth)) = stack.pop() {
+        assert!(depth < run::LEVELS_MAX);
+        match link(hash, counter) {
+            Ok(true) => {}
+            Ok(false) => return false,
+            Err(e) => {
+                log::warn!("failed to hardlink index page {hash:?} of a reused run, writing a new run: {e}");
+                return false;
+            }
+        }
+        if leaf_depth == Some(depth) {
+            continue;
+        }
+
+        let children = repo.read_index_page(hash).map_err(|e| e.to_string()).and_then(|bytes| {
+            let computed = IndexPageHash::hash_from_bytes(&bytes);
+            if computed != hash {
+                return Err(format!("hashes to {computed:?}"));
+            }
+            run::child_pages(&bytes)
+        });
+        let children = match children {
+            Ok(children) => children,
+            Err(e) => {
+                log::warn!("failed to read index page {hash:?} of a reused run, writing a new run: {e}");
+                return false;
+            }
+        };
+        if children.is_empty() {
+            assert!(
+                leaf_depth.is_none_or(|leaf_depth| leaf_depth == depth),
+                "all leaves are at one depth"
+            );
+            leaf_depth = Some(depth);
+        }
+        stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+    }
+    true
 }
 
 /// Converts an error reading a run from the index trie at `repo` into a [`SnapshotError`].

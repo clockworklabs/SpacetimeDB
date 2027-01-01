@@ -12,6 +12,7 @@ use tempfile::tempdir;
 
 use super::*;
 
+mod capture;
 mod versions;
 
 #[test]
