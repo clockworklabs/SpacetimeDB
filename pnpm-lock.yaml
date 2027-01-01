@@ -101,7 +101,7 @@ importers:
         specifier: ^2.0.2
         version: 2.0.2
       undici:
-        specifier: ^6.19.2
+        specifier: ^6.29.1
         version: 6.29.1
       url-polyfill:
         specifier: ^1.1.14
