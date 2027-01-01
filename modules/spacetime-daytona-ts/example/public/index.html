@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Run Python in temporary Daytona sandboxes with state in SpacetimeDB, powered by @spacetimedb/daytona."
+    />
+    <link rel="icon" href="/assets/logo.svg" />
+    <title>SpacetimeDB Daytona</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topnav">
+        <div class="brand">
+          <a
+            href="https://spacetimedb.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
+          /></a>
+          <span class="brand-sub">Daytona</span>
+        </div>
+        <span id="connection" role="status">Connecting</span>
+        <span id="sandbox" role="status"></span>
+        <button class="btn danger" id="delete" type="button" hidden>
+          Delete sandbox
+        </button>
+      </header>
+
+      <main class="panel" id="access" hidden>
+        <h1>Authorize this browser</h1>
+        <p>
+          Run this with the CLI account that published the example. This browser
+          can then spend Daytona credits and grant access to others.
+        </p>
+        <code id="grant"></code>
+      </main>
+
+      <main class="panel workspace" id="workspace" hidden>
+        <form id="run-form">
+          <header>
+            <button class="btn" id="load-report" type="button">
+              Build report
+            </button>
+            <button class="btn" id="load-read" type="button">
+              Read report
+            </button>
+            <span id="hint" role="status"></span>
+            <button class="btn primary" id="create" type="button">
+              Create sandbox
+            </button>
+            <button class="btn primary" id="run">Run</button>
+          </header>
+          <textarea
+            id="command"
+            aria-label="Python code"
+            spellcheck="false"
+            wrap="off"
+            autocapitalize="off"
+          ></textarea>
+        </form>
+        <section aria-labelledby="result-title">
+          <header>
+            <h1 id="result-title">Output</h1>
+            <span id="result-meta" role="status"></span>
+            <button class="btn" id="retry-output" type="button" hidden>
+              Retry
+            </button>
+          </header>
+          <pre id="output" tabindex="0" aria-label="Command output"></pre>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="error" role="alert"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
