@@ -12,7 +12,10 @@ import {
 import { presignRequest, signPolicy } from './signing.js';
 import type { FileRecord } from './model.js';
 
-export type Http = ProcedureCtx<InferSchema<typeof submodule>>['http'];
+export type Http = Pick<
+  ProcedureCtx<InferSchema<typeof submodule>>['http'],
+  'fetch'
+>;
 export const PAGE_SIZE = 16;
 const stamp = (millis: number) =>
   new Date(millis).toISOString().replace(/[:-]|\.\d{3}/g, '');
