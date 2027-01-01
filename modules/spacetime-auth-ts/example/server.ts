@@ -74,7 +74,8 @@ function configuredPem(value: string | undefined): string | undefined {
 const opt = (value: string | undefined) =>
   value === undefined ? JSON.stringify([1, []]) : JSON.stringify([0, value]);
 
-function setAuthConfig(privateKeyPem: string | undefined): boolean {
+/** Returns the CLI's error output, or undefined on success. */
+function setAuthConfig(privateKeyPem: string | undefined): string | undefined {
   const args = [
     JSON.stringify(AUTH_ISSUER_URL),
     opt(AUTH_BASE_URL),
@@ -89,9 +90,10 @@ function setAuthConfig(privateKeyPem: string | undefined): boolean {
   const result = spawnSync(
     SPACETIME_BIN,
     ['call', '--server', STDB_SERVER, DB_NAME, 'auth.set_auth_config', ...args],
-    { stdio: 'inherit', shell: false }
+    { stdio: ['inherit', 'inherit', 'pipe'], shell: false, encoding: 'utf8' }
   );
-  return result.status === 0;
+  if (result.status === 0) return undefined;
+  return result.stderr || result.error?.message || 'spacetime call failed';
 }
 
 // The signing key keys every session token and one-time token, so it is
@@ -100,17 +102,17 @@ function setAuthConfig(privateKeyPem: string | undefined): boolean {
 // is generated.
 function configureAuthFromEnv(): void {
   const pem = configuredPem(process.env.AUTH_ES256_PRIVATE_KEY_PEM);
-  if (setAuthConfig(pem)) return;
-  if (!pem) {
+  let error = setAuthConfig(pem);
+  if (error?.includes('auth.signing_key_required')) {
     console.log('[auth] no stored signing key; generating one');
     const { privateKey } = generateKeyPairSync('ec', {
       namedCurve: 'P-256',
       privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
       publicKeyEncoding: { type: 'spki', format: 'pem' },
     });
-    if (setAuthConfig(privateKey)) return;
+    error = setAuthConfig(privateKey);
   }
-  throw new Error('auth config bootstrap failed');
+  if (error) throw new Error(error.trim());
 }
 
 const app = express();
