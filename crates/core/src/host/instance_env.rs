@@ -1299,7 +1299,7 @@ impl InstanceEnv {
             .try_into()
             // `reqwest::Error` may contain sensitive info, namely the full URL with query params.
             // Strip those out before returning the error.
-            .map_err(|err: reqwest::Error| http_error(err.without_url()))?;
+            .map_err(|err: reqwest::Error| http_error(strip_query_params(err)))?;
 
         // If the user requested a timeout using our extension, slot it in to reqwest's timeout.
         // Clamp to the range `0..HTTP_MAX_TIMEOUT`.
@@ -1390,7 +1390,15 @@ fn http_failure(identity: &Identity, err: reqwest::Error) -> NodesError {
             .with_label_values(identity)
             .inc();
     }
-    http_error(err.without_url())
+    http_error(strip_query_params(err))
+}
+
+/// Query params can hold secrets, and these errors can end up in logs.
+fn strip_query_params(mut err: reqwest::Error) -> reqwest::Error {
+    if let Some(url) = err.url_mut() {
+        url.set_query(None);
+    }
+    err
 }
 
 fn http_error<E: std::error::Error>(err: E) -> NodesError {
