@@ -47,12 +47,18 @@
       "@vanilla-extract/integration@6>vite": "^6.4.4",
       "vite-node@1>vite": "^6.4.4",
       "cross-spawn@7": "^7.1.0",
-      "ws@8": "^8.23.0",
+      "ws@7": "^7.5.16",
+      "ws@8": "^8.23.4",
+      "js-yaml@4": "^4.3.3",
       "websocket-driver@0": "^0.8.2",
       "tar@7": "^8.1.6",
       "node-gyp@12": "^13.2.0",
       "node-forge@1": "^1.6.0",
-      "http-cache-semantics@4": "^4.3.0"
+      "http-cache-semantics@4": "^4.3.0",
+      "parse5@7": "^8.1.1",
+      "parse5@8": "^8.1.1",
+      "react-router-dom@6": "^6.30.6",
+      "semver@7": "^7.8.6"
     }
   }
 }
