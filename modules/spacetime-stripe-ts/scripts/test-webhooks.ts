@@ -9,6 +9,7 @@ import { getCustomerByUserId } from '../src/submodule/operations/queries';
 import { handleStripeWebhook } from '../src/submodule/operations/webhook';
 import {
   createUserCheckoutSession,
+  getOrCreateUserCustomer,
   createUserCustomerPortalSession,
   cancelUserSubscription,
   reactivateUserSubscription,
@@ -240,6 +241,31 @@ const change = calls.find(call =>
   call.url.endsWith('/subscription_items/si_first')
 );
 assert.equal(new URLSearchParams(change?.body).get('quantity'), '3');
+
+// Concurrent calls share a key. A later retry gets past a saved 500.
+const customerKey = (seconds: number) => {
+  assert.throws(
+    () =>
+      getOrCreateUserCustomer(
+        {
+          timestamp: new Timestamp(BigInt(nowSeconds + seconds) * 1_000_000n),
+          databaseIdentity: new Identity(1n),
+          withTx: billing.withTx,
+          http: {
+            fetch: (url: string, init: (typeof calls)[number]) => {
+              calls.push({ ...init, url });
+              return { status: 500, text: () => '{}' };
+            },
+          },
+        } as never,
+        { userId: 'new' }
+      ),
+    /create_customer_failed:500/
+  );
+  return calls.at(-1)?.headers['Idempotency-Key'];
+};
+assert.equal(customerKey(0), customerKey(5));
+assert.notEqual(customerKey(0), customerKey(600));
 process.stdout.write('stripe billing tests passed\n');
 
 // Two subscription events in the same second with the same status rank cannot
