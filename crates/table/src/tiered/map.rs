@@ -58,6 +58,46 @@ impl From<PageHash> for blake3::Hash {
 
 impl ValidAsIdentityHash for PageHash {}
 
+/// The content hash of an index page: BLAKE3 of the page's encoded bytes.
+///
+/// Index pages hold the sorted runs that snapshots persist indexes and pointer maps as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndexPageHash(blake3::Hash);
+
+impl IndexPageHash {
+    pub const SIZE: usize = blake3::OUT_LEN;
+
+    pub fn as_bytes(&self) -> &[u8; Self::SIZE] {
+        self.0.as_bytes()
+    }
+
+    /// Returns the hash of the encoded index page `bytes`.
+    pub fn hash_from_bytes(bytes: &[u8]) -> Self {
+        Self(blake3::hash(bytes))
+    }
+
+    /// Returns the hash whose bytes are `bytes`.
+    ///
+    /// The caller is responsible for `bytes` being the hash of an index page.
+    pub fn from_bytes(bytes: [u8; Self::SIZE]) -> Self {
+        Self(blake3::Hash::from_bytes(bytes))
+    }
+}
+
+impl Hash for IndexPageHash {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        hash_prefix(self.as_bytes(), state)
+    }
+}
+
+impl From<IndexPageHash> for blake3::Hash {
+    fn from(hash: IndexPageHash) -> Self {
+        hash.0
+    }
+}
+
+impl ValidAsIdentityHash for IndexPageHash {}
+
 /// Wrapper around a [crate::blob_store::BlobHash] that allows it to be used as
 /// a key in an [IntMap].
 ///

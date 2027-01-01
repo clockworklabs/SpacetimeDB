@@ -61,6 +61,7 @@ use tokio::task::spawn_blocking;
 
 mod common;
 pub mod remote;
+pub mod run;
 mod v0;
 mod v1;
 

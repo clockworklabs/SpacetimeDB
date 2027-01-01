@@ -20,7 +20,7 @@ pub use self::{
     blob_set::{BlobHandle, BlobMap, BlobReadSet, BlobScan, BlobSet, ScannedBlob},
     budget::{BudgetExceeded, BudgetPermit, ByteBudget, ByteBudgetConfig, ByteBudgetUsage},
     error::{BlobError, EvictionError, ObjectStoreError, PageError, TrimError},
-    map::{ObjectKey, ObjectMap, PageHash},
+    map::{IndexPageHash, ObjectKey, ObjectMap, PageHash},
     mem::ResidentObjects,
     page_manager::{PageHandle, PageManager, ReservedPage},
     page_ref::{PageBorrow, PageRead, PageRef},
