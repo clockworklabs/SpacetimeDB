@@ -219,11 +219,7 @@ function clearStdbToken(config: ServerConfig): void {
 }
 
 function isStaleTokenError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return (
-    message.includes('Failed to verify token') ||
-    message.includes('Unauthorized')
-  );
+  return err instanceof Error && 'status' in err && err.status === 401;
 }
 
 async function loadServerConfig(): Promise<ServerConfig> {

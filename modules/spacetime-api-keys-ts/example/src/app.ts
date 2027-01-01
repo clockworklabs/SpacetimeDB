@@ -183,9 +183,12 @@ async function loadServerConfig(): Promise<ServerConfig> {
   return (await res.json()) as ServerConfig;
 }
 
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
 function connect(cfg: ServerConfig): Promise<DbConnection> {
   return new Promise((resolve, reject) => {
-    let retriedWithoutToken = false;
     const start = (token: string | undefined) => {
       let builder = DbConnection.builder()
         .withUri(cfg.spacetimeUri)
@@ -208,8 +211,7 @@ function connect(cfg: ServerConfig): Promise<DbConnection> {
           scheduleReconnect();
         })
         .onConnectError((_ctx, err) => {
-          if (token && !retriedWithoutToken) {
-            retriedWithoutToken = true;
+          if (token && isStaleTokenError(err)) {
             localStorage.removeItem(tokenKey());
             start(undefined);
             return;
