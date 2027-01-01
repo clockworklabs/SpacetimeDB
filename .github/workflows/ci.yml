@@ -195,7 +195,7 @@ jobs:
           fi
           echo "v8-release-key=rusty-v8-v1-145.0.0-${target}" >>"$GITHUB_OUTPUT"
           echo "v8-debug-key=rusty-v8-debug-v1-145.0.0-${target}" >>"$GITHUB_OUTPUT"
-          echo "openssl-key=openssl-v1-300.5.3+3.5.4-${target}${openssl_suffix}" >>"$GITHUB_OUTPUT"
+          echo "openssl-key=openssl-v1-400.0.3+4.0.4-${target}${openssl_suffix}" >>"$GITHUB_OUTPUT"
 
       - &cache-rusty-v8
         name: Cache rusty_v8
@@ -237,15 +237,26 @@ jobs:
         shell: bash
         run: |
           openssl_cache_dir="${PWD}/.ci-cache/openssl"
-          cd "${CARGO_TARGET_DIR}"
-          shopt -s nullglob
-          openssl_installs=(release/build/openssl-sys-*/out/openssl-build/install)
-          if (( ${#openssl_installs[@]} != 1 )); then
-            echo "Expected one vendored OpenSSL installation, found ${#openssl_installs[@]}."
+          # The runner's target directory can hold older OpenSSL builds too, so
+          # repeat the finished build and read the library path Cargo reports using.
+          mapfile -t openssl_lib_dirs < <(
+            cargo build --release \
+              -p spacetimedb-cli \
+              -p spacetimedb-standalone \
+              --features spacetimedb-standalone/allow_loopback_http_for_tests \
+              --message-format=json |
+              sed -n '/"reason":"build-script-executed"/{/openssl-sys@/s/.*"linked_paths":\["native=\([^"]*\)".*/\1/p;}' |
+              sort -u
+          )
+          if (( ${#openssl_lib_dirs[@]} != 1 )); then
+            echo "Expected Cargo to report one OpenSSL build, found ${#openssl_lib_dirs[@]}."
             exit 1
           fi
+          # Cargo's JSON output escapes Windows path separators.
+          openssl_lib_dir="${openssl_lib_dirs[0]//\\\\//}"
+          openssl_install="${openssl_lib_dir%/lib}"
           mkdir -p "${openssl_cache_dir}"
-          cp -R "${openssl_installs[0]}/." "${openssl_cache_dir}/"
+          cp -R "${openssl_install}/." "${openssl_cache_dir}/"
 
       - name: Package build artifacts
         shell: bash
