@@ -258,7 +258,7 @@
     "@types/statuses": "^2.0.6",
     "@typescript-eslint/eslint-plugin": "^8.18.2",
     "@typescript-eslint/parser": "^8.18.2",
-    "@vitest/coverage-v8": "^3.2.6",
+    "@vitest/coverage-v8": "^4.1.12",
     "brotli-size-cli": "^1.0.0",
     "eslint": "^9.33.0",
     "eslint-plugin-jsdoc": "^61.5.0",
@@ -267,13 +267,13 @@
     "react-dom": "^18.3.1",
     "size-limit": "^11.2.0",
     "svelte": "^5.0.0",
-    "terser": "^5.43.1",
+    "terser": "^5.51.3",
     "ts-node": "^10.9.2",
     "tsup": "^8.1.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.18.2",
     "vite": "^7.3.8",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "engines": {
     "node": "^22.23.4 || ^24.22.1 || >=26.12.1"

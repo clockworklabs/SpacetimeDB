@@ -29,7 +29,7 @@
     "rimraf": "^6.0.1",
     "typescript": "~5.6.2",
     "typescript-eslint": "^8.18.2",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -46,6 +46,8 @@
       "remark-mdx-frontmatter@1>toml": "^5.0.1",
       "@vanilla-extract/integration@6>vite": "^6.4.4",
       "vite-node@1>vite": "^6.4.4",
+      "@remix-run/dev>esbuild": "^0.25.0",
+      "@vanilla-extract/integration@6>esbuild": "^0.25.0",
       "cross-spawn@7": "^7.1.0",
       "ws@7": "^7.5.16",
       "ws@8": "^8.23.4",
@@ -58,7 +60,22 @@
       "parse5@7": "^8.1.1",
       "parse5@8": "^8.1.1",
       "react-router-dom@6": "^6.30.6",
-      "semver@7": "^7.8.6"
+      "semver@7": "^7.8.6",
+      "glob@10": "^15.0.5",
+      "glob@13": "^15.0.5",
+      "glob@14": "^15.0.5",
+      "minimatch@9": "^11.0.25",
+      "minimatch@10": "^11.0.25",
+      "minimatch@11": "^11.0.25",
+      "@remix-run/dev>minimatch": "^9.0.0",
+      "uuid@8": "^11.1.1",
+      "css-what@6": "^8.1.0",
+      "css-what@7": "^8.1.0",
+      "domutils@2": "4.1.2",
+      "domutils@3": "4.1.2"
+    },
+    "patchedDependencies": {
+      "domutils@4.1.2": "patches/domutils@4.1.2.patch"
     }
   }
 }
