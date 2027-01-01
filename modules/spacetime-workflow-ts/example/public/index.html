@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="A SpacetimeDB research agent built with @spacetimedb/workflow. Its work survives server restarts."
+    />
+    <link rel="icon" href="/assets/logo.svg" />
+    <title>SpacetimeDB Dossier</title>
+    <link rel="stylesheet" href="./app.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topnav">
+        <div class="brand">
+          <a
+            href="https://spacetimedb.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            ><img
+              class="brand-wordmark"
+              src="/assets/brand.svg"
+              alt="SpacetimeDB"
+          /></a>
+          <span class="brand-sub">Dossier</span>
+        </div>
+        <span id="connection" role="status" hidden>Reconnecting</span>
+        <button class="btn" id="btn-list" type="button">Dossiers</button>
+      </header>
+
+      <main class="panel" id="workspace">
+        <nav class="sidebar" aria-label="Dossiers">
+          <button class="btn" id="btn-new" type="button">New dossier</button>
+          <ul id="dossier-list"></ul>
+        </nav>
+
+        <form class="ask" id="ask">
+          <h1><label for="question">What should I research?</label></h1>
+          <div>
+            <input id="question" maxlength="300" autocomplete="off" />
+            <button class="btn primary" id="btn-send" disabled>Start</button>
+          </div>
+        </form>
+
+        <div class="scroll" id="scroll" hidden>
+          <article class="dossier" id="dossier"></article>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="alert"></div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
