@@ -388,8 +388,19 @@ const authPanel = mountAuthPanel(authPanelRoot, {
   initialMode: authResult.mode,
   resetToken: authResult.resetToken,
 });
+const AUTH_ERRORS: Record<string, string> = {
+  access_denied: 'Sign-in cancelled.',
+  account_link_required:
+    'This email already has an account. Sign in with your password.',
+  bad_token: 'This link has expired.',
+  sign_in_to_verify: 'Sign in, then open the verification link again.',
+};
 if (authResult.oauthError) {
-  authPanel.showMessage('error', `OAuth: ${authResult.oauthError}`);
+  authPanel.showMessage(
+    'error',
+    AUTH_ERRORS[authResult.oauthError] ??
+      `Sign-in failed: ${authResult.oauthError}`
+  );
 }
 if (authResult.verified) {
   authPanel.showMessage('success', 'Email verified.');

@@ -216,4 +216,55 @@ assert.equal(
   200
 );
 assert.deepEqual(providers(), ['password']);
+
+// Cancelling, or using an address that has an account, returns to the app.
+const callback = (query: string, redirectTo: string) => {
+  const begin = live.oauthStart(provider)(
+    host,
+    new Request(
+      `http://localhost/auth/custom/start?redirectTo=${encodeURIComponent(redirectTo)}`
+    )
+  );
+  const next = new URL(begin.headers.get('location')!).searchParams.get(
+    'state'
+  );
+  return live
+    .oauthCallback(provider)(
+      host,
+      new Request(
+        `http://localhost/auth/custom/callback?${query}&state=${next}`,
+        { headers: { cookie: `stdb_auth_oauth_state=${next}` } }
+      )
+    )
+    .headers.get('location');
+};
+assert.equal(
+  callback('error=access_denied', '/notes?tab=1'),
+  '/notes?tab=1&error=access_denied'
+);
+assert.equal(callback('code=1', '/'), '/?error=account_link_required');
+
+// Only the person who registered the address can use its verification link.
+const mallory = JSON.parse(signup('carol@example.com').text()).token;
+const other = JSON.parse(signup('dave@example.com').text()).token;
+live.emailVerifyRequest(host, post({}, { authorization: `Bearer ${mallory}` }));
+const verifyUrl = /http\S+/.exec(mails.at(-1)!.text)![0];
+const openLink = (session?: string) =>
+  live
+    .emailVerify(
+      host,
+      new Request(verifyUrl, {
+        headers: session ? { cookie: `stdb_auth=${session}` } : {},
+      })
+    )
+    .headers.get('location');
+const carolVerified = () =>
+  tables.authUser.rows.find(r => r.email === 'carol@example.com')
+    ?.emailVerified;
+assert.equal(openLink(), '/?error=sign_in_to_verify');
+assert.equal(openLink(other), '/?error=sign_in_to_verify');
+assert.equal(carolVerified(), false);
+assert.equal(openLink(mallory), '/');
+assert.equal(carolVerified(), true);
+assert.equal(openLink(mallory), '/?error=bad_token');
 process.stdout.write('Auth stored account tests passed\n');

@@ -41,7 +41,8 @@ SpacetimeDB module logs instead of sending email. To read them, run:
 spacetime logs --server local spacetime-auth-example
 ```
 
-Treat these links as secrets. Anyone with a valid link can use it.
+Treat password reset links as secrets. Anyone with a valid link can use it. Open
+a verification link in the browser where you are signed in.
 
 ## Optional Google or GitHub sign-in
 

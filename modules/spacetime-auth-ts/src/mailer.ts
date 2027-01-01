@@ -22,8 +22,8 @@ export function buildVerifyEmail(opts: MailOpts): MailParams {
   return {
     to: opts.to,
     subject: `Verify your email for ${app}`,
-    text: `Click to verify your email:\n\n${url}\n\nThis link expires in 24 hours.`,
-    html: `<p>Click to verify your email:</p><p><a href="${url}">${url}</a></p><p>This link expires in 24 hours.</p>`,
+    text: `Click to verify your email:\n\n${url}\n\nThis link expires in 24 hours. Ignore this email if the request was unexpected.`,
+    html: `<p>Click to verify your email:</p><p><a href="${url}">${url}</a></p><p>This link expires in 24 hours. Ignore this email if the request was unexpected.</p>`,
   };
 }
 

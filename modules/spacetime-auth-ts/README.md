@@ -170,6 +170,11 @@ Registered operations:
   links it only if both the provider and the existing account have verified the
   address. Otherwise it returns `account_link_required`. Completing a password
   reset verifies the address, after which the OAuth sign-in links.
+- A verification link works only for a signed-in user of that account. Otherwise
+  it redirects to `/?error=sign_in_to_verify` and the link stays valid. A native
+  app can request the link with its bearer token.
+- A failed or cancelled OAuth sign-in redirects to the `redirectTo` path with the
+  code in `error`, such as `access_denied` or `account_link_required`.
 - OAuth completion redirects accept application-relative paths up to 2,048
   characters. Unsafe absolute, protocol-relative, backslash, fragment, control
   character, and encoded forms are rejected before state is stored.

@@ -3,6 +3,7 @@ import { buildVerifyEmail } from '../mailer.js';
 import type { AuthHandlerCtx } from '../context.js';
 import type { AuthHttpOptions } from '../client.js';
 import {
+  errorRedirect,
   HttpError,
   jsonResponse,
   parseQueryString,
@@ -67,17 +68,26 @@ export function emailVerify(
   const token = parseQueryString(req.uri)['token'];
   if (!token) throw new HttpError('missing_token', 400);
 
-  ctx.withTx(tx => {
-    const row = findVerification(tx, token, PURPOSE);
-    tx.db.authVerification.delete(row);
-    const user = tx.db.authUser.email.find(row.identifier);
-    if (!user) throw new HttpError('bad_token', 400);
-    tx.db.authUser.userId.update({
-      ...user,
-      emailVerified: true,
-      updatedAt: tx.timestamp,
+  try {
+    ctx.withTx(tx => {
+      const row = findVerification(tx, token, PURPOSE);
+      const user = tx.db.authUser.email.find(row.identifier);
+      if (!user) throw new HttpError('bad_token', 400);
+      // The mailbox owner may not be the person who registered the address.
+      const session = requestSession(tx, requireConfig(tx), req);
+      if (session?.userId !== user.userId)
+        throw new HttpError('sign_in_to_verify', 401);
+      tx.db.authVerification.delete(row);
+      tx.db.authUser.userId.update({
+        ...user,
+        emailVerified: true,
+        updatedAt: tx.timestamp,
+      });
     });
-  });
+  } catch (e) {
+    if (e instanceof HttpError) return errorRedirect('/', e.code);
+    throw e;
+  }
 
   return redirectResponse(options.emailVerifiedRedirect ?? '/');
 }

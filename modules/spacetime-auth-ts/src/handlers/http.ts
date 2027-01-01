@@ -88,6 +88,19 @@ export function redirectResponse(
   });
 }
 
+/** Redirects to `path` with the code in its `error` query parameter. */
+export function errorRedirect(
+  path: string,
+  code: string,
+  cookies: string[] = []
+): SyncResponse {
+  const separator = path.includes('?') ? '&' : '?';
+  return redirectResponse(
+    `${path}${separator}error=${encodeURIComponent(code)}`,
+    cookies
+  );
+}
+
 export function requireConfig(tx: AuthTransactionCtx): AuthConfig {
   const cfg = tx.db.authConfig.singleton.find(true);
   if (!cfg) throw new HttpError('config_missing', 500);
