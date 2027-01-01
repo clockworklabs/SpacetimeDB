@@ -1,16 +1,14 @@
 export { default } from './submodule/schema.js';
 export { cellState, grid, gridEntity } from './submodule/schema.js';
 export {
-  GRID_KIND_SQUARE,
-  GRID_KIND_HEX,
-  GRID_ORIENTATION_FLAT,
-  GRID_ORIENTATION_POINTY,
-  GRID_MODE_OWNER,
-  GRID_MODE_COLLABORATIVE,
+  gridKind,
+  gridMode,
+  GridMode,
   pathCell,
   pathResult,
   reachableCell,
 } from './rows.js';
+export { GridKind } from './math/index.js';
 export { errors } from './errors.js';
 export {
   createGridParams,

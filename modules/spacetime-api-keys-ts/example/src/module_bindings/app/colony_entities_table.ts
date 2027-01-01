@@ -13,7 +13,7 @@ import {
 export default __t.row({
   id: __t.u64().primaryKey(),
   gridId: __t.u64().name("grid_id"),
-  ownerUserId: __t.string().name("owner_user_id"),
+  owner: __t.string(),
   x: __t.i32(),
   y: __t.i32(),
   kind: __t.string(),

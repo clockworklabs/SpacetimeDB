@@ -15,7 +15,7 @@ import {
 export const world = table(
   { name: 'world', public: true },
   {
-    ownerSubject: t.string().primaryKey(),
+    owner: t.string().primaryKey(),
     gridId: t.u64().index(),
     name: t.string(),
     createdAt: t.timestamp(),
@@ -27,7 +27,7 @@ export const worldEvent = table(
   { name: 'world_event', public: true },
   {
     eventId: t.u64().primaryKey().autoInc(),
-    ownerSubject: t.string().index(),
+    owner: t.string().index(),
     keyPrefix: t.string(),
     action: t.string().index(),
     allowed: t.bool().index(),

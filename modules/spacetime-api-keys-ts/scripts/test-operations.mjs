@@ -75,7 +75,7 @@ const db = {
   apiKeyAdminIdentity: { identity: { find: () => undefined } },
   apiKey: table('keyId', {
     prefix: ['prefix'],
-    byOwnerStatus: ['ownerSubject', 'status'],
+    byOwnerStatus: ['owner', 'status'],
     byStatusExpiresAt: ['status', 'expiresAt'],
     byStatusUpdatedAt: ['status', 'updatedAt'],
   }),
@@ -91,7 +91,7 @@ const tx = {
 };
 const create = (extra = {}) =>
   createApiKeyInTx(tx, {
-    ownerSubject: 'owner',
+    owner: 'owner',
     name: 'k',
     scopes: [' files:* ', 'files:*'],
     ...extra,
@@ -108,11 +108,16 @@ const access = verifyApiKey(tx, {
 });
 assert.equal(access.allowed, true);
 assert.deepEqual(access.scopes, ['files:*']);
-assert.equal(access.ownerSubject, 'owner');
-assert.equal(
-  verifyApiKey(tx, { key: rotated.key, requiredScope: 'admin' }).reason,
-  'scope_denied'
-);
+assert.equal(access.owner, 'owner');
+const denied = verifyApiKey(tx, { key: rotated.key, requiredScope: 'admin' });
+assert.equal(denied.reason, 'scope_denied');
+assert.equal(denied.owner, 'owner');
+// A wrong secret under a real prefix does not reveal the owner.
+const forged = verifyApiKey(tx, {
+  key: rotated.key.slice(0, -1) + (rotated.key.endsWith('0') ? '1' : '0'),
+});
+assert.equal(forged.reason, 'invalid_key');
+assert.equal(forged.owner, undefined);
 
 // Malformed keys and unknown prefixes leave no audit row.
 const usageBefore = db.apiKeyUsage.rows.size;

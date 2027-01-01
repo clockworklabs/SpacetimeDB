@@ -49,7 +49,7 @@ application uses its own user IDs, write views and reducers that use them.
 
 ```ts
 export const findDuel = spacetimedb.reducer({}, ctx => {
-  lobby.joinRankedQueueForSubject(ctx.as.lobby, {
+  lobby.joinRankedQueue(ctx.as.lobby, {
     pool: 'duel',
     subject: ctx.sender.toHexString(),
     attributesJson: JSON.stringify({ region: 'iad' }),
@@ -98,7 +98,8 @@ Client reducers:
 Administrator reducers:
 
 - `set_rating({ pool, subject, rating })`
-- `update_config({ defaultTicketTtlSeconds, maxMatchSize, readyTimeoutSeconds, activeTimeoutSeconds, retentionSeconds })`
+- `set_lobby_config({ defaultTicketTtlSeconds, maxMatchSize, readyTimeoutSeconds, activeTimeoutSeconds, retentionSeconds })`.
+  Omitted settings keep their current values.
 - `add_lobby_admin({ identity })` and `remove_lobby_admin({ identity })`. The
   last administrator cannot be removed.
 
@@ -113,21 +114,20 @@ Views:
   or counts may be missing.
 - `lobby_ranked_leaderboard`: up to 500 ratings ordered by rating pool, then
   rating.
-- `lobby_admin_tickets`
-- `lobby_admin_rooms`
-- `lobby_admin_room_seats`
-- `lobby_admin_match_results`
+- `lobby_tickets_admin`
+- `lobby_rooms_admin`
+- `lobby_room_seats_admin`
+- `lobby_match_results_admin`
 
 Host helpers, called with `ctx.as.lobby` or `tx.as.lobby`:
 
-- `joinQueueForSubject`, `joinRankedQueueForSubject` (two players),
-  and `cancelTicketForSubject`. Both joins return the new ticket and, if it
-  matched, its room.
-- `joinRoomForSubject` and `leaveRoomForSubject`.
+- `joinQueueInTx`, `joinRankedQueue` (two players), and `cancelTicketInTx`. Both
+  joins return the new ticket and, if it matched, its room.
+- `joinRoomInTx` and `leaveRoomInTx`.
 - `reportMatchResult({ roomId, winnerSubject })` records the result of an
   active ranked room, updates both ratings, and closes the room. Omit
   `winnerSubject` for a draw. Unranked rooms close with `closeRoom`.
-- `closeRoom(tx, roomId)` closes a room without a result.
+- `closeRoom({ roomId })` closes a room without a result.
 
 Every failure throws a code from the exported `errors` object.
 

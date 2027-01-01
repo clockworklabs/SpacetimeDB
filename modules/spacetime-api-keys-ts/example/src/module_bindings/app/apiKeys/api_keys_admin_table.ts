@@ -17,7 +17,7 @@ import {
 export default __t.row({
   keyId: __t.string().name("key_id"),
   prefix: __t.string(),
-  ownerSubject: __t.string().name("owner_subject"),
+  owner: __t.string(),
   name: __t.string(),
   scopes: __t.array(__t.string()),
   metadataJson: __t.option(__t.string()).name("metadata_json"),

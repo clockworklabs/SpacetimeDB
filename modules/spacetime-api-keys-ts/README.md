@@ -73,12 +73,7 @@ export const uploadWithApiKey = spacetimedb.procedure(
         action: 'upload_file',
       });
       if (!access.allowed) return undefined;
-      return writeAuthorizedFile(
-        tx,
-        access.ownerSubject,
-        args.path,
-        args.bytes
-      );
+      return writeAuthorizedFile(tx, access.owner, args.path, args.bytes);
     });
     if (fileId === undefined) throw new SenderError('api_key.unauthorized');
     return fileId;
@@ -101,10 +96,43 @@ const fileId = await conn.procedures.uploadWithApiKey({
 ```
 
 Scope matching supports exact scopes, `*`, and prefix wildcards like
-`files:*`. A caller can give its own keys any scope, including `*`, so a scope
-only limits what a key may do as its owner. Check the owner's own permissions
-before treating a scope as a grant. The complete [Colony host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-api-keys-ts/example/spacetimedb) shows
+`files:*`. The complete [Colony host module](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-api-keys-ts/example/spacetimedb) shows
 scoped HTTP routes and one-time key delivery.
+
+### Control who can create keys
+
+Mounting the whole submodule lets any client call `create_api_key` and give its
+key any scope, including `*`. That is safe when a key only acts on its owner's
+data, as in the upload example. If a scope grants more than that, leave
+`createApiKey` out of the mount:
+
+```ts
+import * as apiKeysModule from '@spacetimedb/api-keys/submodule';
+
+const { createApiKey, ...apiKeys } = apiKeysModule;
+const spacetimedb = schema({ apiKeys });
+```
+
+Create keys from your own procedure, after checking that the caller may have
+those scopes:
+
+```ts
+export const createDeployKey = spacetimedb.procedure(
+  apiKeys.apiKeyCreateResult,
+  ctx =>
+    ctx.withTx(tx => {
+      if (!isDeployer(tx)) throw new SenderError('deploy.not_allowed');
+      return apiKeys.createApiKeyInTx(tx.as.apiKeys, {
+        owner: ctx.sender.toHexString(),
+        name: 'Deploy',
+        scopes: ['deploy:write'],
+      });
+    })
+);
+```
+
+Clients can still list, rotate, and revoke their own keys. Rotating a key keeps
+its scopes.
 
 ## API
 
@@ -130,10 +158,11 @@ const { key } = await conn.procedures.apiKeys.createApiKey({
   `keyPrefix` keeps the current prefix.
 - `revoke_api_key({ keyId })` revokes a caller-owned key.
 
+Administrators can rotate or revoke any key.
+
 ### Administrator operations
 
-- `create_api_key_for_subject` creates a key for a chosen owner subject.
-- `revoke_api_key_for_subject({ keyId, ownerSubject })` revokes any key.
+- `create_api_key_for_owner` takes the `create_api_key` arguments and an `owner`.
 - `set_api_keys_config({ secret, retentionSeconds })` stores the secret and how
   long usage rows and revoked or expired keys are kept (default
   30 days, at least one hour).
@@ -145,9 +174,10 @@ const { key } = await conn.procedures.apiKeys.createApiKey({
 
 `createApiKeyInTx`, `rotateApiKeyInTx`, `revokeApiKeyInTx`, and `verifyApiKey`
 take `tx.as.apiKeys` and run in the caller's transaction. Rotation and
-revocation accept an `ownerSubject` so hosts can manage keys for application
-user IDs. Check `result.allowed` after verification. On success, use `result.ownerSubject`
-and `result.scopes`. On denial, `result.reason` explains why.
+revocation accept an `owner` so hosts can manage keys for application user IDs.
+Check `result.allowed` after verification. On success, use `result.owner` and
+`result.scopes`. On denial, `result.reason` explains why, and `result.owner` is
+set if the key is real but revoked, expired, or missing the scope.
 
 Each owner may have up to 50 active, unexpired keys. Expiration may be set up to
 10 years from creation or rotation.

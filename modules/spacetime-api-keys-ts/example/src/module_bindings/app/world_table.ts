@@ -11,7 +11,7 @@ import {
 } from "spacetimedb";
 
 export default __t.row({
-  ownerSubject: __t.string().primaryKey().name("owner_subject"),
+  owner: __t.string().primaryKey(),
   gridId: __t.u64().name("grid_id"),
   name: __t.string(),
   createdAt: __t.timestamp().name("created_at"),

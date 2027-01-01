@@ -9,13 +9,13 @@ export {
   lobbySweep,
   removeLobbyAdmin,
   setRating,
-  updateConfig,
+  setLobbyConfig,
 } from '../../src/submodule/operations';
 export {
-  lobbyAdminMatchResults,
-  lobbyAdminRoomSeats,
-  lobbyAdminRooms,
-  lobbyAdminTickets,
+  lobbyMatchResultsAdmin,
+  lobbyRoomSeatsAdmin,
+  lobbyRoomsAdmin,
+  lobbyTicketsAdmin,
   lobbyQueueSummary,
   lobbyRankedLeaderboard,
   myLobbyRatings,

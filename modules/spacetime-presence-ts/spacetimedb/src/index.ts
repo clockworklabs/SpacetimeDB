@@ -9,7 +9,7 @@ export {
   presenceSweep,
   removePresenceAdmin,
   runSweep,
-  updateConfig,
+  setPresenceConfig,
 } from '../../src/submodule/index';
 
 export default spacetimedb;

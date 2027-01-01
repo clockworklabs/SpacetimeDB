@@ -1,5 +1,6 @@
 import {
   type Coord,
+  GridKind,
   neighbors,
   distance,
   findPathAstar,
@@ -34,7 +35,7 @@ function buildGrid(rows: string[]) {
   }
   const cost = (c: Coord): number => obstacles.get(coordKey(c)) ?? 1;
   const inBounds = (c: Coord) => c.x >= 0 && c.y >= 0 && c.x < w && c.y < h;
-  const nb = (c: Coord) => neighbors('square', c, 4).filter(inBounds);
+  const nb = (c: Coord) => neighbors(GridKind.Square, c, 4).filter(inBounds);
   return { w, h, cost, neighbors: nb };
 }
 
@@ -61,7 +62,7 @@ process.stdout.write('A* tests\n');
     goal: { x: 4, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,
-    heuristic: (a, b) => distance('square', a, b, 4),
+    heuristic: (a, b) => distance(GridKind.Square, a, b, 4),
   });
   check(
     '5-cell straight line -> cost 4, 5 cells',
@@ -76,7 +77,7 @@ process.stdout.write('A* tests\n');
     goal: { x: 4, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,
-    heuristic: (a, b) => distance('square', a, b, 4),
+    heuristic: (a, b) => distance(GridKind.Square, a, b, 4),
   });
   check('goal unreachable -> found:false', !r.found);
 }
@@ -88,7 +89,7 @@ process.stdout.write('A* tests\n');
     goal: { x: 4, y: 0 },
     cost: g.cost,
     neighbors: g.neighbors,
-    heuristic: (a, b) => distance('square', a, b, 4),
+    heuristic: (a, b) => distance(GridKind.Square, a, b, 4),
   });
   check(
     'forced detour around vertical wall -> cost 10',
@@ -104,7 +105,7 @@ process.stdout.write('A* tests\n');
     goal: { x: 4, y: 3 },
     cost: g.cost,
     neighbors: g.neighbors,
-    heuristic: (a, b) => distance('square', a, b, 4),
+    heuristic: (a, b) => distance(GridKind.Square, a, b, 4),
   });
   check('weighted terrain finds path', straight.found);
   check(
@@ -116,13 +117,13 @@ process.stdout.write('A* tests\n');
 
 {
   const cost = (_c: Coord) => 1;
-  const nb = (c: Coord) => neighbors('hex', c);
+  const nb = (c: Coord) => neighbors(GridKind.Hex, c);
   const r = findPathAstar({
     start: { x: 0, y: 0 },
     goal: { x: 3, y: 0 },
     cost,
     neighbors: nb,
-    heuristic: (a, b) => distance('hex', a, b),
+    heuristic: (a, b) => distance(GridKind.Hex, a, b),
   });
   check(
     'hex 3 cells apart -> cost 3, 4 cells',

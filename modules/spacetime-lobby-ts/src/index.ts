@@ -1,11 +1,11 @@
 export { errors } from './errors.js';
 export {
-  cancelTicketForSubject,
+  cancelTicketInTx,
   closeRoom,
-  joinQueueForSubject,
-  joinRankedQueueForSubject,
-  joinRoomForSubject,
-  leaveRoomForSubject,
+  joinQueueInTx,
+  joinRankedQueue,
+  joinRoomInTx,
+  leaveRoomInTx,
   reportMatchResult,
   type JoinQueueArgs,
   type JoinQueueResult,

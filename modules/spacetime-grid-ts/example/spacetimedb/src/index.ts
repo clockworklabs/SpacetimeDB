@@ -2,9 +2,8 @@ import { Router, t, SenderError, type Infer } from 'spacetimedb/server';
 import { ScheduleAt } from 'spacetimedb';
 import * as auth from '@spacetimedb/auth/submodule';
 import {
-  GRID_KIND_HEX,
-  GRID_ORIENTATION_FLAT,
-  GRID_MODE_COLLABORATIVE,
+  GridKind,
+  GridMode,
   cellsInRange,
   cellsInRangeParams,
   cellsInRangeReturn,
@@ -215,15 +214,14 @@ export const createMatch = spacetimedb.procedure(
 
       const gridRowInserted = tx.db.grid.grid.insert({
         id: 0n,
-        ownerUserId: userId,
+        owner: userId,
         name: `Match by ${userId.slice(0, 8)}`,
-        kind: GRID_KIND_HEX,
-        orientation: GRID_ORIENTATION_FLAT,
+        kind: GridKind.Hex,
         width: GRID_DIAMETER,
         height: GRID_DIAMETER,
         defaultCost: DEFAULT_COST,
         connectivity: 6,
-        mode: GRID_MODE_COLLABORATIVE,
+        mode: GridMode.Collaborative,
         createdAt: tx.timestamp,
         updatedAt: tx.timestamp,
       });
@@ -417,7 +415,7 @@ function advanceTurn(ctx: WriteCtx, m: Match): void {
   const nextIdx = (m.currentSeatIdx + 1) % seats.size;
   const nextUserId = seats.get(nextIdx);
   for (const u of ctx.db.playerUnit.matchId.filter(m.matchId)) {
-    if (u.ownerUserId === nextUserId) {
+    if (u.owner === nextUserId) {
       ctx.db.playerUnit.entityId.update({
         ...u,
         hasMoved: false,
@@ -448,7 +446,7 @@ function deleteMatch(ctx: WriteCtx, m: Match): void {
     ctx.db.matchParticipant.delete(p);
   }
   const grid = ctx.db.grid.grid.id.find(m.gridId);
-  if (grid) deleteGrid(ctx.as.grid, { gridId: grid.id }, grid.ownerUserId);
+  if (grid) deleteGrid(ctx.as.grid, { gridId: grid.id }, grid.owner);
   ctx.db.match.delete(m);
 }
 
@@ -456,7 +454,7 @@ function placeStartingUnits(
   ctx: WriteCtx,
   matchId: bigint,
   gridId: bigint,
-  ownerUserId: string,
+  owner: string,
   spawns: Array<{ x: number; y: number; typeId: string }>
 ): void {
   for (const s of spawns) {
@@ -465,7 +463,7 @@ function placeStartingUnits(
     const entity = ctx.db.grid.gridEntity.insert({
       id: 0n,
       gridId,
-      ownerUserId,
+      owner,
       x: s.x,
       y: s.y,
       kind: s.typeId,
@@ -477,7 +475,7 @@ function placeStartingUnits(
     ctx.db.playerUnit.insert({
       entityId: entity.id,
       matchId,
-      ownerUserId,
+      owner,
       typeId: s.typeId,
       currentHp: type.hp,
       hasMoved: false,
@@ -499,7 +497,7 @@ export const moveUnit = spacetimedb.procedure(
       const userId = requireUserId(tx);
       const unit = tx.db.playerUnit.entityId.find(args.entityId);
       if (!unit) throwSenderError(`grid.unit_not_found:${args.entityId}`);
-      if (unit.ownerUserId !== userId) throwSenderError(`grid.not_unit_owner`);
+      if (unit.owner !== userId) throwSenderError(`grid.not_unit_owner`);
       if (unit.hasMoved) throwSenderError(`grid.already_moved`);
       requireTurn(tx, unit.matchId, userId);
 
@@ -546,11 +544,9 @@ export const attackUnit = spacetimedb.reducer(
     const target = ctx.db.playerUnit.entityId.find(args.targetId);
     if (!attacker) throwSenderError(`grid.unit_not_found:${args.attackerId}`);
     if (!target) throwSenderError(`grid.unit_not_found:${args.targetId}`);
-    if (attacker.ownerUserId !== userId)
-      throwSenderError(`grid.not_unit_owner`);
+    if (attacker.owner !== userId) throwSenderError(`grid.not_unit_owner`);
     if (attacker.hasAttacked) throwSenderError(`grid.already_attacked`);
-    if (target.ownerUserId === userId)
-      throwSenderError(`grid.cant_attack_self`);
+    if (target.owner === userId) throwSenderError(`grid.cant_attack_self`);
     if (attacker.matchId !== target.matchId)
       throwSenderError(`grid.cross_match_attack`);
     requireTurn(ctx, attacker.matchId, userId);
@@ -562,7 +558,7 @@ export const attackUnit = spacetimedb.reducer(
     const type = ctx.db.unitType.typeId.find(attacker.typeId);
     if (!type) throwSenderError(`grid.unknown_unit_type:${attacker.typeId}`);
 
-    const dist = distance('hex', attackerEntity, targetEntity);
+    const dist = distance(GridKind.Hex, attackerEntity, targetEntity);
     if (dist > type.attackRange) {
       throwSenderError(`grid.target_out_of_range:${dist}>${type.attackRange}`);
     }
@@ -589,7 +585,7 @@ function applyAttack(
     killed: target.currentHp <= damage,
     targetX: targetEntity.x,
     targetY: targetEntity.y,
-    targetOwner: target.ownerUserId,
+    targetOwner: target.owner,
     targetTypeId: target.typeId,
     targetPreHp: target.currentHp,
   };
@@ -608,16 +604,16 @@ function applyAttack(
   for (const p of ctx.db.matchParticipant.matchId.filter(attacker.matchId)) {
     teams.set(p.userId, p.team);
   }
-  const attackerTeam = teams.get(attacker.ownerUserId);
+  const attackerTeam = teams.get(attacker.owner);
   const enemyLeft = [
     ...ctx.db.playerUnit.matchId.filter(attacker.matchId),
-  ].some(u => teams.get(u.ownerUserId) !== attackerTeam);
+  ].some(u => teams.get(u.owner) !== attackerTeam);
   const m = ctx.db.match.matchId.find(attacker.matchId);
   if (!enemyLeft && m) {
     ctx.db.match.matchId.update({
       ...m,
       status: MatchStatus.Ended,
-      winnerUserId: attacker.ownerUserId,
+      winnerUserId: attacker.owner,
       updatedAt: ctx.timestamp,
     });
   }
@@ -655,18 +651,17 @@ function playAiTurn(ctx: WriteCtx, m: Match): AiTurnEvent[] {
       const entity = ctx.db.grid.gridEntity.id.find(unit.entityId);
       return entity ? [{ unit, entity }] : [];
     });
-  const enemies = () =>
-    units().filter(e => e.unit.ownerUserId !== AI_BOT_USER_ID);
+  const enemies = () => units().filter(e => e.unit.owner !== AI_BOT_USER_ID);
   const pickTarget = (at: { x: number; y: number }, range: number) =>
     enemies()
-      .filter(e => distance('hex', at, e.entity) <= range)
+      .filter(e => distance(GridKind.Hex, at, e.entity) <= range)
       .sort((a, b) => a.unit.currentHp - b.unit.currentHp)[0];
   const attackDmg = (typeId: string) =>
     ctx.db.unitType.typeId.find(typeId)?.attackDmg ?? 0;
 
   const events: AiTurnEvent[] = [];
   const aiUnits = units()
-    .filter(e => e.unit.ownerUserId === AI_BOT_USER_ID)
+    .filter(e => e.unit.owner === AI_BOT_USER_ID)
     .sort((a, b) => attackDmg(b.unit.typeId) - attackDmg(a.unit.typeId));
   for (const { unit, entity } of aiUnits) {
     const type = ctx.db.unitType.typeId.find(unit.typeId);
@@ -696,7 +691,7 @@ function playAiTurn(ctx: WriteCtx, m: Match): AiTurnEvent[] {
       for (const c of cells) {
         if (c.cost === 0) continue;
         const closest = Math.min(
-          ...foes.map(e => distance('hex', c, e.entity))
+          ...foes.map(e => distance(GridKind.Hex, c, e.entity))
         );
         // Prefer cheaper paths on a tie.
         const score = closest * 100 + c.cost;

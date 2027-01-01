@@ -24,6 +24,6 @@ export function distance(
   b: Coord,
   connectivity: Connectivity = 4
 ): number {
-  if (kind === 'hex') return hexDistance(a, b);
+  if (kind.tag === 'Hex') return hexDistance(a, b);
   return connectivity === 8 ? chebyshev(a, b) : manhattan(a, b);
 }

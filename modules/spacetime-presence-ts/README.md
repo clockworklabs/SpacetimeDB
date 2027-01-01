@@ -92,18 +92,21 @@ Submodule operations:
   expired entry stays listed until the sweep, which runs every 10 seconds and
   deletes up to `sweepBatch` rows (default 500), removes it. Raise `sweepBatch`
   if more leases than that expire every 10 seconds.
-- `update_config({ defaultTtlSeconds, sweepBatch })`, `run_sweep()`, and the
-  `presence_entries_admin` view require a presence administrator.
+- `set_presence_config({ defaultTtlSeconds, sweepBatch })`, `run_sweep()`, and the
+  `presence_entries_admin` view require a presence administrator. Omitted
+  settings keep their current values.
 - `add_presence_admin({ identity })` and `remove_presence_admin({ identity })`
   manage administrators. The last administrator cannot be removed.
 
 Helpers, called with `ctx.as.presence` or `tx.as.presence`:
 
-- `upsertPresence` records a heartbeat or status change. `ttlSeconds` defaults
-  to the configured `defaultTtlSeconds` (30 seconds unless updated).
-- `touchPresence` extends a live lease while preserving its metadata. An
-  expired lease starts fresh, as `upsertPresence` with defaults would.
-- `removePresence` removes one scope and subject pair.
+- `upsertPresence(tx, { scope, subject, status, activity, payloadJson, ttlSeconds })`
+  records a heartbeat or status change. `ttlSeconds` defaults to the configured
+  `defaultTtlSeconds` (30 seconds unless updated).
+- `touchPresence(tx, { scope, subject, ttlSeconds })` extends a live lease
+  while preserving its metadata. An expired lease starts fresh, as
+  `upsertPresence` with defaults would.
+- `removePresence(tx, { scope, subject })` removes one scope and subject pair.
 
 Invalid input throws a `SenderError` with a code from the exported `errors`
 object. Leases last at most one hour, payloads at most 4,096 characters, and
@@ -112,9 +115,6 @@ sweep batches at most 10,000 rows.
 Package entrypoints:
 
 - `@spacetimedb/presence` exports `errors` and the helpers.
-- `@spacetimedb/presence/presence` exports the helpers.
-- `@spacetimedb/presence/tables` exports the presence entry and config row
-  definitions.
 - `@spacetimedb/presence/submodule` exports the submodule namespace,
   `install`, operations, and helpers.
 - [`spacetimedb/`](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-presence-ts/spacetimedb) publishes the submodule as a standalone

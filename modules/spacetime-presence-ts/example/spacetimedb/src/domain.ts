@@ -157,7 +157,10 @@ export function removeTypingPresence(
   roomId: bigint,
   userId: string
 ): void {
-  presence.removePresence(tx.as.presence, typingScope(roomId), userId);
+  presence.removePresence(tx.as.presence, {
+    scope: typingScope(roomId),
+    subject: userId,
+  });
 }
 
 export function insertRoom(

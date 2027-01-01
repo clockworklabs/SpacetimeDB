@@ -1,26 +1,36 @@
-// ownerUserId can be an identity, a user id, or any host-defined actor id.
-import { t } from 'spacetimedb/server';
+import { t, type SumBuilder } from 'spacetimedb/server';
 
-export const GRID_KIND_SQUARE = 'square';
-export const GRID_KIND_HEX = 'hex';
+type GridKindBuilder = SumBuilder<
+  Record<'Square' | 'Hex', ReturnType<typeof t.unit>>
+>;
+export const gridKind: GridKindBuilder = t.enum('GridKind', {
+  Square: t.unit(),
+  Hex: t.unit(),
+});
 
-export const GRID_ORIENTATION_FLAT = 'flat';
-export const GRID_ORIENTATION_POINTY = 'pointy';
-
-export const GRID_MODE_OWNER = 'owner';
-export const GRID_MODE_COLLABORATIVE = 'collaborative';
+type GridModeBuilder = SumBuilder<
+  Record<'Owner' | 'Collaborative', ReturnType<typeof t.unit>>
+>;
+export const gridMode: GridModeBuilder = t.enum('GridMode', {
+  Owner: t.unit(),
+  Collaborative: t.unit(),
+});
+export const GridMode = {
+  Owner: { tag: 'Owner' as const },
+  Collaborative: { tag: 'Collaborative' as const },
+};
 
 export const gridRow = {
   id: t.u64().primaryKey().autoInc(),
-  ownerUserId: t.string().index(),
+  /** An identity, a user ID, or any ID the host chooses. */
+  owner: t.string().index(),
   name: t.string(),
-  kind: t.string(), // 'square' | 'hex'
-  orientation: t.string(), // 'flat' | 'pointy' (ignored for square)
+  kind: gridKind,
   width: t.i32(),
   height: t.i32(),
   defaultCost: t.i32(),
   connectivity: t.i32(), // square only: 4 | 8. Hex is always 6.
-  mode: t.string(), // 'owner' | 'collaborative'
+  mode: gridMode,
   createdAt: t.timestamp(),
   updatedAt: t.timestamp(),
 };
@@ -38,7 +48,7 @@ export const cellStateRow = {
 export const gridEntityRow = {
   id: t.u64().primaryKey().autoInc(),
   gridId: t.u64().index(),
-  ownerUserId: t.string().index(),
+  owner: t.string().index(),
   x: t.i32(),
   y: t.i32(),
   kind: t.string(), // user-defined: 'player', 'npc', 'item', ...

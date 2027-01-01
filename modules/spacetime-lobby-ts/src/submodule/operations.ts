@@ -325,7 +325,7 @@ function enqueue(
 }
 
 /** Replaces the subject's queued ticket. */
-export function joinQueueForSubject(
+export function joinQueueInTx(
   ctx: WriteCtx,
   args: JoinQueueArgs
 ): JoinQueueResult {
@@ -333,7 +333,7 @@ export function joinQueueForSubject(
 }
 
 /** Rating pools are public, so do not let clients choose one. */
-export function joinRankedQueueForSubject(
+export function joinRankedQueue(
   ctx: WriteCtx,
   args: JoinRankedQueueArgs
 ): JoinQueueResult {
@@ -427,10 +427,7 @@ export function reportMatchResult(
   finishRoom(ctx, room, RoomStatus.Closed);
 }
 
-export function cancelTicketForSubject(
-  ctx: WriteCtx,
-  args: TicketSubjectArgs
-): void {
+export function cancelTicketInTx(ctx: WriteCtx, args: TicketSubjectArgs): void {
   const ticketId = normalizeName(
     args.ticketId,
     errors.invalidTicketId,
@@ -451,7 +448,7 @@ export function cancelTicketForSubject(
 }
 
 /** The room activates once every seat joins. */
-export function joinRoomForSubject(ctx: WriteCtx, args: RoomSubjectArgs): void {
+export function joinRoomInTx(ctx: WriteCtx, args: RoomSubjectArgs): void {
   const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
   if (
@@ -490,10 +487,7 @@ export function joinRoomForSubject(ctx: WriteCtx, args: RoomSubjectArgs): void {
  * Leaving a ready room abandons it. An active room stays open for its result
  * until every seat has left.
  */
-export function leaveRoomForSubject(
-  ctx: WriteCtx,
-  args: RoomSubjectArgs
-): void {
+export function leaveRoomInTx(ctx: WriteCtx, args: RoomSubjectArgs): void {
   const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
   const seat = findSeat(ctx, args.roomId, args.subject);
@@ -516,8 +510,8 @@ export function leaveRoomForSubject(
 }
 
 /** Records no result. For ranked matches, use `reportMatchResult`. */
-export function closeRoom(ctx: WriteCtx, roomId: bigint): void {
-  const room = ctx.db.lobbyRoom.roomId.find(roomId);
+export function closeRoom(ctx: WriteCtx, args: { roomId: bigint }): void {
+  const room = ctx.db.lobbyRoom.roomId.find(args.roomId);
   if (!room) fail(errors.roomNotFound);
   if (isTerminalRoom(room)) return;
   finishRoom(ctx, room, RoomStatus.Closed);
@@ -679,7 +673,7 @@ export const joinQueue: ReducerExport<
   typeof spacetimedb.schemaType,
   typeof joinQueueArgs
 > = spacetimedb.reducer(joinQueueArgs, (ctx, args) => {
-  joinQueueForSubject(ctx, { ...args, subject: ctx.sender.toHexString() });
+  joinQueueInTx(ctx, { ...args, subject: ctx.sender.toHexString() });
 });
 
 const cancelTicketArgs = { ticketId: t.string() };
@@ -687,7 +681,7 @@ export const cancelTicket: ReducerExport<
   typeof spacetimedb.schemaType,
   typeof cancelTicketArgs
 > = spacetimedb.reducer(cancelTicketArgs, (ctx, args) => {
-  cancelTicketForSubject(ctx, {
+  cancelTicketInTx(ctx, {
     ticketId: args.ticketId,
     subject: ctx.sender.toHexString(),
   });
@@ -698,7 +692,7 @@ export const joinRoom: ReducerExport<
   typeof spacetimedb.schemaType,
   typeof joinRoomArgs
 > = spacetimedb.reducer(joinRoomArgs, (ctx, args) => {
-  joinRoomForSubject(ctx, {
+  joinRoomInTx(ctx, {
     roomId: args.roomId,
     subject: ctx.sender.toHexString(),
   });
@@ -709,7 +703,7 @@ export const leaveRoom: ReducerExport<
   typeof spacetimedb.schemaType,
   typeof leaveRoomArgs
 > = spacetimedb.reducer(leaveRoomArgs, (ctx, args) => {
-  leaveRoomForSubject(ctx, {
+  leaveRoomInTx(ctx, {
     roomId: args.roomId,
     subject: ctx.sender.toHexString(),
   });
@@ -739,34 +733,42 @@ export const setRating: ReducerExport<
   });
 });
 
-const updateConfigArgs = {
-  defaultTicketTtlSeconds: t.u32(),
-  maxMatchSize: t.u32(),
-  readyTimeoutSeconds: t.u32(),
-  activeTimeoutSeconds: t.u32(),
-  retentionSeconds: t.u32(),
+const setLobbyConfigArgs = {
+  defaultTicketTtlSeconds: t.option(t.u32()),
+  maxMatchSize: t.option(t.u32()),
+  readyTimeoutSeconds: t.option(t.u32()),
+  activeTimeoutSeconds: t.option(t.u32()),
+  retentionSeconds: t.option(t.u32()),
 };
-export const updateConfig: ReducerExport<
+export const setLobbyConfig: ReducerExport<
   typeof spacetimedb.schemaType,
-  typeof updateConfigArgs
-> = spacetimedb.reducer(updateConfigArgs, (ctx, args) => {
+  typeof setLobbyConfigArgs
+> = spacetimedb.reducer(setLobbyConfigArgs, (ctx, args) => {
   requireAdmin(ctx);
+  const config = getConfig(ctx);
+  const next = {
+    ...config,
+    defaultTicketTtlSeconds:
+      args.defaultTicketTtlSeconds ?? config.defaultTicketTtlSeconds,
+    maxMatchSize: args.maxMatchSize ?? config.maxMatchSize,
+    readyTimeoutSeconds: args.readyTimeoutSeconds ?? config.readyTimeoutSeconds,
+    activeTimeoutSeconds:
+      args.activeTimeoutSeconds ?? config.activeTimeoutSeconds,
+    retentionSeconds: args.retentionSeconds ?? config.retentionSeconds,
+    updatedAt: ctx.timestamp,
+  };
   if (
-    args.defaultTicketTtlSeconds < 1 ||
-    args.defaultTicketTtlSeconds > MAX_TTL_SECONDS ||
-    args.maxMatchSize < 2 ||
-    args.maxMatchSize > MAX_MATCH_SIZE ||
-    args.readyTimeoutSeconds < 1 ||
-    args.activeTimeoutSeconds < 1 ||
-    args.retentionSeconds < 1
+    next.defaultTicketTtlSeconds < 1 ||
+    next.defaultTicketTtlSeconds > MAX_TTL_SECONDS ||
+    next.maxMatchSize < 2 ||
+    next.maxMatchSize > MAX_MATCH_SIZE ||
+    next.readyTimeoutSeconds < 1 ||
+    next.activeTimeoutSeconds < 1 ||
+    next.retentionSeconds < 1
   ) {
     fail(errors.invalidConfig);
   }
-  ctx.db.lobbyConfig.singleton.update({
-    ...getConfig(ctx),
-    ...args,
-    updatedAt: ctx.timestamp,
-  });
+  ctx.db.lobbyConfig.singleton.update(next);
 });
 
 const addLobbyAdminArgs = { identity: t.identity() };

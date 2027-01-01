@@ -56,13 +56,12 @@ function throwsCode(fn, code) {
 
 const gridArgs = {
   name: 'Arena',
-  kind: 'square',
-  orientation: 'flat',
+  kind: { tag: 'Square' },
   width: 5,
   height: 5,
   defaultCost: 1,
   connectivity: 4,
-  mode: 'collaborative',
+  mode: { tag: 'Collaborative' },
 };
 
 {

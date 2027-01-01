@@ -10,11 +10,11 @@ import {
 } from '../example/spacetimedb/src/index.ts';
 import { TicketStatus } from '../src/submodule/schema.ts';
 import {
-  cancelTicketForSubject,
-  joinQueueForSubject,
-  joinRankedQueueForSubject,
-  joinRoomForSubject,
-  leaveRoomForSubject,
+  cancelTicketInTx,
+  joinQueueInTx,
+  joinRankedQueue,
+  joinRoomInTx,
+  leaveRoomInTx,
   reportMatchResult,
   sweep,
 } from '../src/submodule/operations.ts';
@@ -145,18 +145,18 @@ const at = seconds => (now = BigInt(seconds) * SECOND);
 const room = id => db.lobbyRoom.roomId.find(id);
 const ticket = id => db.lobbyQueueTicket.ticketId.find(id);
 const rated = (pool, subject, ratingPool) =>
-  joinRankedQueueForSubject(tx, { pool, subject, ratingPool });
+  joinRankedQueue(tx, { pool, subject, ratingPool });
 const throwsCode = (fn, code) =>
   assert.throws(fn, error => error.message === code);
 
 // Unranked queues need at least two players.
 throwsCode(
-  () => joinQueueForSubject(tx, { pool: 'solo', subject: 'x', matchSize: 1 }),
+  () => joinQueueInTx(tx, { pool: 'solo', subject: 'x', matchSize: 1 }),
   'lobby.invalid_match_size'
 );
 
 const queued = rated('cancel', ' pilot ');
-cancelTicketForSubject(tx, { ticketId: queued.ticketId, subject: ' pilot ' });
+cancelTicketInTx(tx, { ticketId: queued.ticketId, subject: ' pilot ' });
 assert.equal(ticket(queued.ticketId).status.tag, 'Cancelled');
 
 // A ranked match runs, and a player who left still receives the result.
@@ -164,11 +164,11 @@ at(1);
 rated('duel', ' alice ');
 const duel = rated('duel', 'bob');
 assert.notEqual(duel.roomId, undefined);
-joinRoomForSubject(tx, { roomId: duel.roomId, subject: ' alice ' });
+joinRoomInTx(tx, { roomId: duel.roomId, subject: ' alice ' });
 assert.equal(room(duel.roomId).status.tag, 'Ready');
-joinRoomForSubject(tx, { roomId: duel.roomId, subject: 'bob' });
+joinRoomInTx(tx, { roomId: duel.roomId, subject: 'bob' });
 assert.equal(room(duel.roomId).status.tag, 'Active');
-leaveRoomForSubject(tx, { roomId: duel.roomId, subject: ' bob ' });
+leaveRoomInTx(tx, { roomId: duel.roomId, subject: ' bob ' });
 assert.equal(room(duel.roomId).status.tag, 'Active');
 reportMatchResult(tx, { roomId: duel.roomId, winnerSubject: 'alice' });
 assert.equal(room(duel.roomId).status.tag, 'Closed');
@@ -179,18 +179,18 @@ throwsCode(
 );
 
 // Unranked rooms close without a rating change.
-joinQueueForSubject(tx, {
+joinQueueInTx(tx, {
   pool: 'spaceship_duel',
   subject: 'carol',
   matchSize: 2,
 });
-const casual = joinQueueForSubject(tx, {
+const casual = joinQueueInTx(tx, {
   pool: 'spaceship_duel',
   subject: 'dave',
   matchSize: 2,
 });
-joinRoomForSubject(tx, { roomId: casual.roomId, subject: 'carol' });
-joinRoomForSubject(tx, { roomId: casual.roomId, subject: 'dave' });
+joinRoomInTx(tx, { roomId: casual.roomId, subject: 'carol' });
+joinRoomInTx(tx, { roomId: casual.roomId, subject: 'dave' });
 throwsCode(
   () => reportMatchResult(tx, { roomId: casual.roomId }),
   'lobby.room_not_ranked'
@@ -217,11 +217,11 @@ for (const existing of [false, true]) {
   rated(pool, 'carol', pool);
   const { roomId } = rated(pool, 'dave', pool);
   for (const subject of ['carol', 'dave'])
-    joinRoomForSubject(tx, { roomId, subject });
+    joinRoomInTx(tx, { roomId, subject });
   pilot.db.duel.insert({ roomId, status: { tag: 'Active' }, round: 0 });
   pilot.db.duelCombatant = table('combatantId');
   pilot.db.duelRoundLog = table('logId');
-  leaveRoomForSubject(tx, { roomId, subject: 'dave' });
+  leaveRoomInTx(tx, { roomId, subject: 'dave' });
   chooseManeuver(pilot, { roomId, round: 1, slot: { tag: 'Primary' } });
   assert.equal(pilot.db.duel.roomId.find(roomId).winnerSubject, 'carol');
 }
@@ -232,7 +232,7 @@ for (const existing of [false, true]) {
   rated(pool, 'carol', pool);
   const { roomId } = rated(pool, 'dave', pool);
   for (const subject of ['carol', 'dave'])
-    joinRoomForSubject(tx, { roomId, subject });
+    joinRoomInTx(tx, { roomId, subject });
   pilot.db.duel.insert({ roomId, status: { tag: 'Active' }, round: 1 });
   const choice = {
     choiceId: `${roomId}:2:carol`,
@@ -248,7 +248,7 @@ for (const existing of [false, true]) {
 
 // Expired tickets never match.
 at(100);
-const first = joinQueueForSubject(tx, {
+const first = joinQueueInTx(tx, {
   pool: 'arena',
   subject: 'erin',
   matchSize: 2,
@@ -259,7 +259,7 @@ assert.equal(
   105n * SECOND
 );
 at(106);
-const second = joinQueueForSubject(tx, {
+const second = joinQueueInTx(tx, {
   pool: 'arena',
   subject: 'frank',
   matchSize: 2,
@@ -284,7 +284,7 @@ assert.deepEqual(paired.map(t => t.subject).sort(), ['p1000', 'p1150']);
 // The sweep matches players whose bands widened while nobody joined.
 at(300);
 for (let i = 0; i < 500; i++) {
-  joinQueueForSubject(tx, {
+  joinQueueInTx(tx, {
     subject: `user${i}`,
     pool: `casual${i}`,
     matchSize: 2,
@@ -320,7 +320,7 @@ rated('late', 'gina');
 const lateRoom = rated('late', 'hank').roomId;
 at(400 + config.readyTimeoutSeconds);
 throwsCode(
-  () => joinRoomForSubject(tx, { roomId: lateRoom, subject: 'gina' }),
+  () => joinRoomInTx(tx, { roomId: lateRoom, subject: 'gina' }),
   'lobby.room_closed'
 );
 

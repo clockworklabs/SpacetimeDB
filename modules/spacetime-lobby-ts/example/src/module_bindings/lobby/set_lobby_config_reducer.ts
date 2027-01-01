@@ -11,6 +11,9 @@ import {
 } from "spacetimedb";
 
 export default {
-  defaultTtlSeconds: __t.u32(),
-  sweepBatch: __t.u32(),
+  defaultTicketTtlSeconds: __t.option(__t.u32()),
+  maxMatchSize: __t.option(__t.u32()),
+  readyTimeoutSeconds: __t.option(__t.u32()),
+  activeTimeoutSeconds: __t.option(__t.u32()),
+  retentionSeconds: __t.option(__t.u32()),
 };

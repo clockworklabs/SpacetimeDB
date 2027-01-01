@@ -14,7 +14,7 @@ export default __t.row({
   usageId: __t.u64().name("usage_id"),
   keyId: __t.string().name("key_id"),
   prefix: __t.string(),
-  ownerSubject: __t.string().name("owner_subject"),
+  owner: __t.string(),
   action: __t.string(),
   allowed: __t.bool(),
   reason: __t.string(),

@@ -16,18 +16,6 @@ export const LobbyAdminIdentity = __t.object("LobbyAdminIdentity", {
 });
 export type LobbyAdminIdentity = __Infer<typeof LobbyAdminIdentity>;
 
-export const LobbyAdminMatchResults = __t.object("LobbyAdminMatchResults", {});
-export type LobbyAdminMatchResults = __Infer<typeof LobbyAdminMatchResults>;
-
-export const LobbyAdminRoomSeats = __t.object("LobbyAdminRoomSeats", {});
-export type LobbyAdminRoomSeats = __Infer<typeof LobbyAdminRoomSeats>;
-
-export const LobbyAdminRooms = __t.object("LobbyAdminRooms", {});
-export type LobbyAdminRooms = __Infer<typeof LobbyAdminRooms>;
-
-export const LobbyAdminTickets = __t.object("LobbyAdminTickets", {});
-export type LobbyAdminTickets = __Infer<typeof LobbyAdminTickets>;
-
 export const LobbyConfig = __t.object("LobbyConfig", {
   singleton: __t.bool(),
   defaultTicketTtlSeconds: __t.u32(),
@@ -56,6 +44,9 @@ export const LobbyMatchResult = __t.object("LobbyMatchResult", {
   reportedAt: __t.timestamp(),
 });
 export type LobbyMatchResult = __Infer<typeof LobbyMatchResult>;
+
+export const LobbyMatchResultsAdmin = __t.object("LobbyMatchResultsAdmin", {});
+export type LobbyMatchResultsAdmin = __Infer<typeof LobbyMatchResultsAdmin>;
 
 export const LobbyQueueSummary = __t.object("LobbyQueueSummary", {});
 export type LobbyQueueSummary = __Infer<typeof LobbyQueueSummary>;
@@ -131,6 +122,9 @@ export const LobbyRoomSeat = __t.object("LobbyRoomSeat", {
 });
 export type LobbyRoomSeat = __Infer<typeof LobbyRoomSeat>;
 
+export const LobbyRoomSeatsAdmin = __t.object("LobbyRoomSeatsAdmin", {});
+export type LobbyRoomSeatsAdmin = __Infer<typeof LobbyRoomSeatsAdmin>;
+
 // The tagged union or sum type for the algebraic type `LobbyRoomStatus`.
 export const LobbyRoomStatus = __t.enum("LobbyRoomStatus", {
   Ready: __t.unit(),
@@ -139,6 +133,9 @@ export const LobbyRoomStatus = __t.enum("LobbyRoomStatus", {
   Abandoned: __t.unit(),
 });
 export type LobbyRoomStatus = __Infer<typeof LobbyRoomStatus>;
+
+export const LobbyRoomsAdmin = __t.object("LobbyRoomsAdmin", {});
+export type LobbyRoomsAdmin = __Infer<typeof LobbyRoomsAdmin>;
 
 // The tagged union or sum type for the algebraic type `LobbySeatStatus`.
 export const LobbySeatStatus = __t.enum("LobbySeatStatus", {
@@ -176,6 +173,9 @@ export const LobbyTicketStatus = __t.enum("LobbyTicketStatus", {
   Expired: __t.unit(),
 });
 export type LobbyTicketStatus = __Infer<typeof LobbyTicketStatus>;
+
+export const LobbyTicketsAdmin = __t.object("LobbyTicketsAdmin", {});
+export type LobbyTicketsAdmin = __Infer<typeof LobbyTicketsAdmin>;
 
 export const MyLobbyRatings = __t.object("MyLobbyRatings", {});
 export type MyLobbyRatings = __Infer<typeof MyLobbyRatings>;

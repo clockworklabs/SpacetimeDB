@@ -36,7 +36,7 @@ export type CellState = {
 export type GridEntity = {
   id: bigint;
   gridId: bigint;
-  ownerUserId: string;
+  owner: string;
   x: number;
   y: number;
   kind: string;
@@ -44,7 +44,7 @@ export type GridEntity = {
 };
 export type WorldEvent = {
   eventId: bigint;
-  ownerSubject: string;
+  owner: string;
   keyPrefix: string;
   action: string;
   allowed: boolean;
@@ -62,7 +62,7 @@ export type PresenceEntry = {
 export type ApiKeySummary = {
   keyId: string;
   prefix: string;
-  ownerSubject: string;
+  owner: string;
   name: string;
   scopes: string[];
   metadataJson?: string;

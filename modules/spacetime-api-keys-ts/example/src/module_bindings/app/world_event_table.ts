@@ -12,7 +12,7 @@ import {
 
 export default __t.row({
   eventId: __t.u64().primaryKey().name("event_id"),
-  ownerSubject: __t.string().name("owner_subject"),
+  owner: __t.string(),
   keyPrefix: __t.string().name("key_prefix"),
   action: __t.string(),
   allowed: __t.bool(),

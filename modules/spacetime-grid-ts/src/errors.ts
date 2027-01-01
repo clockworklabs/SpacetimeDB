@@ -1,8 +1,5 @@
 export const errors = {
   invalidName: 'grid.invalid_name',
-  invalidKind: 'grid.invalid_kind',
-  invalidOrientation: 'grid.invalid_orientation',
-  invalidMode: 'grid.invalid_mode',
   invalidDimensions: 'grid.invalid_dimensions',
   invalidDefaultCost: 'grid.invalid_default_cost',
   invalidConnectivity: 'grid.invalid_connectivity',

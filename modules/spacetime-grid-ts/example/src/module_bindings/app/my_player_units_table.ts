@@ -13,7 +13,7 @@ import {
 export default __t.row({
   entityId: __t.u64().primaryKey().name("entity_id"),
   matchId: __t.u64().name("match_id"),
-  ownerUserId: __t.string().name("owner_user_id"),
+  owner: __t.string(),
   typeId: __t.string().name("type_id"),
   currentHp: __t.i32().name("current_hp"),
   hasMoved: __t.bool().name("has_moved"),

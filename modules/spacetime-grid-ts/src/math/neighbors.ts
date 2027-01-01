@@ -33,7 +33,7 @@ export function neighbors(
   connectivity: Connectivity = 4
 ): Coord[] {
   const offsets =
-    kind === 'hex' ? HEX_AXIAL : connectivity === 8 ? SQUARE_8 : SQUARE_4;
+    kind.tag === 'Hex' ? HEX_AXIAL : connectivity === 8 ? SQUARE_8 : SQUARE_4;
   const out: Coord[] = [];
   for (const [dx, dy] of offsets) {
     out.push({ x: c.x + dx, y: c.y + dy });

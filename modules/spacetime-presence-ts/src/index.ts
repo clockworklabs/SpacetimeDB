@@ -4,6 +4,8 @@ export {
   touchPresence,
   removePresence,
   type PresenceEntryRow,
+  type PresenceKey,
+  type PresenceTouchOpts,
   type PresenceTxLike,
   type PresenceUpsertOpts,
 } from './presence.js';

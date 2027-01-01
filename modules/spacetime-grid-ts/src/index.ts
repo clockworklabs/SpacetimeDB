@@ -1,16 +1,10 @@
 export {
-  gridRow,
-  cellStateRow,
-  gridEntityRow,
+  gridKind,
+  gridMode,
   pathCell,
   pathResult,
   reachableCell,
-  GRID_KIND_SQUARE,
-  GRID_KIND_HEX,
-  GRID_ORIENTATION_FLAT,
-  GRID_ORIENTATION_POINTY,
-  GRID_MODE_OWNER,
-  GRID_MODE_COLLABORATIVE,
+  GridMode,
 } from './rows.js';
 
 export { errors } from './errors.js';
@@ -40,13 +34,12 @@ export {
 
 export {
   type Coord,
-  type GridKind,
-  type HexOrientation,
   type Connectivity,
   type PathResult,
   type PathfindOpts,
   type DijkstraOpts,
   type DijkstraNode,
+  GridKind,
   coordKey,
   neighbors,
   manhattan,

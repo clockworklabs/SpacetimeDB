@@ -114,7 +114,7 @@ window.addEventListener('grid:state', e => {
 
 // Hides new HP and deaths until the attack flash plays.
 const visualHp = new Map(); // entityId → preferred HP (overrides data)
-const ghostUnits = new Map(); // entityId → { x, y, ownerUserId, typeId, currentHp }; rendered during removal animations
+const ghostUnits = new Map(); // entityId → { x, y, owner, typeId, currentHp }; rendered during removal animations
 const attackFlashes = []; // [{ from, to, startMs, durationMs }]
 const damageNumbers = []; // [{ x, y, dmg, killed, startMs, durationMs }]
 const FLASH_MS = 220;
@@ -138,7 +138,7 @@ function flashAttack(attackerId, target, dmg, killed) {
     entityId: target.entityId,
     x: target.x,
     y: target.y,
-    ownerUserId: target.ownerUserId,
+    owner: target.owner,
     typeId: target.typeId,
     currentHp: target.currentHp,
   });
@@ -193,7 +193,7 @@ window.addEventListener('grid:ai-events', e => {
           entityId: a.targetId,
           x: a.targetX,
           y: a.targetY,
-          ownerUserId: a.targetOwner,
+          owner: a.targetOwner,
           typeId: a.targetTypeId,
           currentHp: a.targetPreHp,
         });
@@ -389,8 +389,8 @@ function renderMatch() {
   $('btn-abandon-match').hidden = !playing || ended;
   $('btn-abandon-match').textContent = active ? 'Forfeit' : 'Cancel match';
 
-  const mine = state.units.filter(u => u.ownerUserId === my);
-  const enemies = state.units.filter(u => u.ownerUserId !== my);
+  const mine = state.units.filter(u => u.owner === my);
+  const enemies = state.units.filter(u => u.owner !== my);
   $('my-units').innerHTML = mine.map(u => unitRow(u, MINE)).join('');
   $('enemy-units').innerHTML = enemies.map(u => unitRow(u, ENEMY)).join('');
   $('enemy-name').textContent = enemies.length ? rival : '';
@@ -497,7 +497,7 @@ function drawBoard(grid, entities, cells, units, myUserId) {
   );
   const enemyCells = new Set(
     units
-      .filter(u => u.ownerUserId !== myUserId)
+      .filter(u => u.owner !== myUserId)
       .map(u => entities.find(e => e.id === u.entityId))
       .map(e => e && cellKey(e.x, e.y))
   );
@@ -551,7 +551,7 @@ function drawBoard(grid, entities, cells, units, myUserId) {
   const drawUnit = (u, posX, posY, hp) => {
     const type = state.unitTypes.find(t => t.typeId === u.typeId);
     if (!type) return;
-    const isMine = u.ownerUserId === myUserId;
+    const isMine = u.owner === myUserId;
     const color = isMine ? MINE : ENEMY;
     const size = HEX_SIZE * 1.4;
     ctx.globalAlpha = isMine && u.hasMoved && u.hasAttacked ? 0.5 : 1;
@@ -610,7 +610,7 @@ function drawBoard(grid, entities, cells, units, myUserId) {
     drawUnit(
       {
         entityId: g.entityId,
-        ownerUserId: g.ownerUserId,
+        owner: g.owner,
         typeId: g.typeId,
         hasMoved: true,
         hasAttacked: true,
@@ -705,7 +705,7 @@ $('board-canvas').addEventListener('click', async e => {
     ? state.units.find(u => u.entityId === entityAtHex.id)
     : null;
 
-  if (unitAtHex && unitAtHex.ownerUserId === state.myUserId) {
+  if (unitAtHex && unitAtHex.owner === state.myUserId) {
     selectedUnitId = unitAtHex.entityId;
     const type = state.unitTypes.find(t => t.typeId === unitAtHex.typeId);
     let reachCells = [{ x: hex.x, y: hex.y, cost: 0 }];
@@ -784,7 +784,7 @@ $('board-canvas').addEventListener('click', async e => {
             entityId: targetId,
             x: targetEnt.x,
             y: targetEnt.y,
-            ownerUserId: unitAtHex.ownerUserId,
+            owner: unitAtHex.owner,
             typeId: unitAtHex.typeId,
             currentHp: unitAtHex.currentHp,
           },
@@ -867,7 +867,7 @@ $('board-canvas').addEventListener('click', async e => {
             entityId: targetId,
             x: targetEnt.x,
             y: targetEnt.y,
-            ownerUserId: targetUnit.ownerUserId,
+            owner: targetUnit.owner,
             typeId: targetUnit.typeId,
             currentHp: targetUnit.currentHp,
           },

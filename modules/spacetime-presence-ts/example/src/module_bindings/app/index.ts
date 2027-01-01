@@ -112,7 +112,7 @@ import RateLimit_UpdateConfigReducer from "./rateLimit/update_config_reducer";
 import Presence_AddPresenceAdminReducer from "./presence/add_presence_admin_reducer";
 import Presence_ClearPresenceReducer from "./presence/clear_presence_reducer";
 import Presence_RemovePresenceAdminReducer from "./presence/remove_presence_admin_reducer";
-import Presence_UpdateConfigReducer from "./presence/update_config_reducer";
+import Presence_SetPresenceConfigReducer from "./presence/set_presence_config_reducer";
 
 // Import namespace procedure arg schemas
 import * as Auth_GetAuthPublicKeyProcedure from "./auth/get_auth_public_key_procedure";
@@ -333,7 +333,7 @@ const reducersSchema = __reducers(
   __reducerSchema("presence.add_presence_admin", Presence_AddPresenceAdminReducer, "presence.addPresenceAdmin"),
   __reducerSchema("presence.clear_presence", Presence_ClearPresenceReducer, "presence.clearPresence"),
   __reducerSchema("presence.remove_presence_admin", Presence_RemovePresenceAdminReducer, "presence.removePresenceAdmin"),
-  __reducerSchema("presence.update_config", Presence_UpdateConfigReducer, "presence.updateConfig"),
+  __reducerSchema("presence.set_presence_config", Presence_SetPresenceConfigReducer, "presence.setPresenceConfig"),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -448,7 +448,7 @@ export const reducers = {
     addPresenceAdmin: __reducerAccessors["presence.addPresenceAdmin"],
     clearPresence: __reducerAccessors["presence.clearPresence"],
     removePresenceAdmin: __reducerAccessors["presence.removePresenceAdmin"],
-    updateConfig: __reducerAccessors["presence.updateConfig"],
+    setPresenceConfig: __reducerAccessors["presence.setPresenceConfig"],
   },
   rateLimit: {
     addRateLimitAdmin: __reducerAccessors["rateLimit.addRateLimitAdmin"],

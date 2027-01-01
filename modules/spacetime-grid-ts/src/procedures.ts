@@ -5,21 +5,18 @@ import {
   type InferTypeOfParams,
 } from 'spacetimedb/server';
 import {
+  gridKind,
+  gridMode,
   gridRow,
   pathResult,
   reachableCell,
-  GRID_KIND_SQUARE,
-  GRID_KIND_HEX,
-  GRID_ORIENTATION_FLAT,
-  GRID_ORIENTATION_POINTY,
-  GRID_MODE_OWNER,
-  GRID_MODE_COLLABORATIVE,
+  GridMode,
 } from './rows.js';
 import { errors } from './errors.js';
 import {
   type Coord,
-  type GridKind,
   type Connectivity,
+  GridKind,
   coordKey,
   neighbors,
   distance,
@@ -30,12 +27,6 @@ import type { ReducerModuleCtx } from './submodule/schema.js';
 
 type GridRow = Infer<typeof gridRow>;
 
-const VALID_KINDS = new Set([GRID_KIND_SQUARE, GRID_KIND_HEX]);
-const VALID_ORIENTATIONS = new Set([
-  GRID_ORIENTATION_FLAT,
-  GRID_ORIENTATION_POINTY,
-]);
-const VALID_MODES = new Set([GRID_MODE_OWNER, GRID_MODE_COLLABORATIVE]);
 const VALID_CONNECTIVITY = new Set([4, 8]);
 
 const GRID_MAX_DIM = 1024;
@@ -51,13 +42,12 @@ const MAX_TERRAIN_LENGTH = 64;
 
 export const createGridParams = {
   name: t.string(),
-  kind: t.string(),
-  orientation: t.string(),
+  kind: gridKind,
   width: t.i32(),
   height: t.i32(),
   defaultCost: t.i32(),
   connectivity: t.i32(),
-  mode: t.string(),
+  mode: gridMode,
 };
 
 export function createGrid(
@@ -68,11 +58,6 @@ export function createGrid(
   if (args.name.length === 0 || args.name.length > MAX_NAME_LENGTH) {
     throw new SenderError(errors.invalidName);
   }
-  if (!VALID_KINDS.has(args.kind)) throw new SenderError(errors.invalidKind);
-  if (!VALID_ORIENTATIONS.has(args.orientation)) {
-    throw new SenderError(errors.invalidOrientation);
-  }
-  if (!VALID_MODES.has(args.mode)) throw new SenderError(errors.invalidMode);
   if (
     args.width < 1 ||
     args.width > GRID_MAX_DIM ||
@@ -85,21 +70,20 @@ export function createGrid(
     throw new SenderError(errors.invalidDefaultCost);
   }
   if (
-    args.kind === GRID_KIND_SQUARE &&
+    args.kind.tag === GridKind.Square.tag &&
     !VALID_CONNECTIVITY.has(args.connectivity)
   ) {
     throw new SenderError(errors.invalidConnectivity);
   }
   const row = tx.db.grid.insert({
     id: 0n,
-    ownerUserId: owner,
+    owner,
     name: args.name,
     kind: args.kind,
-    orientation: args.orientation,
     width: args.width,
     height: args.height,
     defaultCost: args.defaultCost,
-    connectivity: args.kind === GRID_KIND_HEX ? 6 : args.connectivity,
+    connectivity: args.kind.tag === GridKind.Hex.tag ? 6 : args.connectivity,
     mode: args.mode,
     createdAt: tx.timestamp,
     updatedAt: tx.timestamp,
@@ -118,7 +102,7 @@ export function deleteGrid(
 ): void {
   const grid = tx.db.grid.id.find(args.gridId);
   if (!grid) throw new SenderError(errors.notFound);
-  if (grid.ownerUserId !== owner) throw new SenderError(errors.notOwner);
+  if (grid.owner !== owner) throw new SenderError(errors.notOwner);
   for (const c of [...tx.db.cellState.gridId.filter(grid.id)])
     tx.db.cellState.delete(c);
   for (const e of [...tx.db.gridEntity.gridId.filter(grid.id)])
@@ -193,7 +177,7 @@ export function placeEntity(
   const row = tx.db.gridEntity.insert({
     id: 0n,
     gridId: grid.id,
-    ownerUserId: owner,
+    owner,
     x: args.x,
     y: args.y,
     kind: args.kind,
@@ -216,7 +200,7 @@ export function removeEntity(
 ): void {
   const ent = tx.db.gridEntity.id.find(args.entityId);
   if (!ent) throw new SenderError(errors.entityNotFound);
-  if (ent.ownerUserId !== owner) throw new SenderError(errors.entityNotOwner);
+  if (ent.owner !== owner) throw new SenderError(errors.entityNotOwner);
   tx.db.gridEntity.delete(ent);
 }
 
@@ -234,7 +218,7 @@ export function moveEntity(
 ): void {
   const ent = tx.db.gridEntity.id.find(args.entityId);
   if (!ent) throw new SenderError(errors.entityNotFound);
-  if (ent.ownerUserId !== owner) throw new SenderError(errors.entityNotOwner);
+  if (ent.owner !== owner) throw new SenderError(errors.entityNotOwner);
   const grid = tx.db.grid.id.find(ent.gridId);
   if (!grid) throw new SenderError(errors.notFound);
   const from = { x: ent.x, y: ent.y };
@@ -242,7 +226,7 @@ export function moveEntity(
   assertInBounds(grid, to);
 
   const adjacent = neighbors(
-    grid.kind as GridKind,
+    grid.kind,
     from,
     grid.connectivity as Connectivity
   ).some(n => n.x === to.x && n.y === to.y);
@@ -291,7 +275,7 @@ export function computePath(
     cost,
     neighbors: c => openNeighbors(grid, c, cost),
     heuristic: (a, b) =>
-      distance(grid.kind as GridKind, a, b, grid.connectivity as Connectivity),
+      distance(grid.kind, a, b, grid.connectivity as Connectivity),
     maxExpansions,
   });
   if (!result.found) {
@@ -352,7 +336,7 @@ function requireGrid(
 ): GridRow {
   const grid = tx.db.grid.id.find(gridId);
   if (!grid) throw new SenderError(errors.notFound);
-  if (grid.mode === GRID_MODE_OWNER && grid.ownerUserId !== owner) {
+  if (grid.mode.tag === GridMode.Owner.tag && grid.owner !== owner) {
     throw new SenderError(errors.notOwner);
   }
   return grid;
@@ -371,7 +355,7 @@ function cutsCorner(
   blocked: (c: Coord) => boolean
 ): boolean {
   return (
-    grid.kind === GRID_KIND_SQUARE &&
+    grid.kind.tag === GridKind.Square.tag &&
     from.x !== to.x &&
     from.y !== to.y &&
     (blocked({ x: to.x, y: from.y }) || blocked({ x: from.x, y: to.y }))
@@ -383,11 +367,7 @@ function openNeighbors(
   c: Coord,
   cost: (c: Coord) => number
 ): Coord[] {
-  return neighbors(
-    grid.kind as GridKind,
-    c,
-    grid.connectivity as Connectivity
-  ).filter(
+  return neighbors(grid.kind, c, grid.connectivity as Connectivity).filter(
     n =>
       n.x >= 0 &&
       n.y >= 0 &&

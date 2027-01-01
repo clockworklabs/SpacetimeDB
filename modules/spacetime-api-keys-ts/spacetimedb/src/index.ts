@@ -6,11 +6,10 @@ export {
   apiKeysAdmin,
   apiKeysSweep,
   createApiKey,
-  createApiKeyForSubject,
+  createApiKeyForOwner,
   myApiKeys,
   removeApiKeysAdmin,
   revokeApiKey,
-  revokeApiKeyForSubject,
   rotateApiKey,
   setApiKeysConfig,
 } from '../../src/submodule/operations';

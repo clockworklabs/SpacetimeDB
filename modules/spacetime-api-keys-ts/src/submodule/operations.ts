@@ -35,7 +35,7 @@ import {
 
 const DEFAULT_KEY_PREFIX = 'stdb_live';
 const MAX_NAME_LENGTH = 120;
-const MAX_OWNER_SUBJECT_LENGTH = 256;
+const MAX_OWNER_LENGTH = 256;
 const MAX_SCOPE_LENGTH = 128;
 const MAX_SCOPES = 128;
 const MAX_METADATA_JSON_LENGTH = 8192;
@@ -51,7 +51,7 @@ const ONE_SECOND_MICROS = 1_000_000n;
 type ApiKeyRow = Infer<typeof apiKey.rowType>;
 
 export type CreateApiKeyArgs = {
-  ownerSubject: string;
+  owner: string;
   name: string;
   scopes: string[];
   metadataJson?: string | undefined;
@@ -78,11 +78,17 @@ export type ApiKeyVerifyResult =
       reason: 'allowed';
       keyId: string;
       prefix: string;
-      ownerSubject: string;
+      owner: string;
       scopes: string[];
       metadataJson: string | undefined;
     }
-  | { allowed: false; reason: DenialReason; prefix: string | undefined };
+  | {
+      allowed: false;
+      reason: DenialReason;
+      prefix: string | undefined;
+      /** Set when the key is real but revoked, expired, or missing the scope. */
+      owner: string | undefined;
+    };
 
 function throwSenderError(message: string): never {
   throw new SenderError(message);
@@ -124,10 +130,10 @@ function normalizeName(name: string): string {
   return value;
 }
 
-function normalizeOwnerSubject(ownerSubject: string): string {
-  const value = ownerSubject.trim();
-  if (value.length === 0 || value.length > MAX_OWNER_SUBJECT_LENGTH) {
-    throwSenderError(errors.invalidOwnerSubject);
+function normalizeOwner(owner: string): string {
+  const value = owner.trim();
+  if (value.length === 0 || value.length > MAX_OWNER_LENGTH) {
+    throwSenderError(errors.invalidOwner);
   }
   return value;
 }
@@ -219,7 +225,7 @@ function toSummary(row: ApiKeyRow) {
   return {
     keyId: row.keyId,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     name: row.name,
     scopes: row.scopes,
     metadataJson: row.metadataJson,
@@ -236,7 +242,7 @@ function toCreateResult(row: ApiKeyRow, key: string) {
     keyId: row.keyId,
     key,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     name: row.name,
     scopes: row.scopes,
     metadataJson: row.metadataJson,
@@ -251,7 +257,7 @@ function recordUsage(
   args: {
     keyId?: string | undefined;
     prefix?: string | undefined;
-    ownerSubject?: string | undefined;
+    owner?: string | undefined;
     action: string;
     allowed: boolean;
     reason: string;
@@ -261,7 +267,7 @@ function recordUsage(
     usageId: 0n,
     keyId: args.keyId ?? '',
     prefix: args.prefix ?? '',
-    ownerSubject: args.ownerSubject ?? '',
+    owner: args.owner ?? '',
     action: args.action,
     allowed: args.allowed,
     reason: args.reason,
@@ -271,7 +277,7 @@ function recordUsage(
 }
 
 export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
-  const ownerSubject = normalizeOwnerSubject(args.ownerSubject);
+  const owner = normalizeOwner(args.owner);
   const name = normalizeName(args.name);
   const scopes = normalizeScopes(args.scopes);
   const metadataJson = normalizeMetadataJson(args.metadataJson);
@@ -279,7 +285,7 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
   const keyPrefix = normalizeKeyPrefix(args.keyPrefix);
   let activeKeys = 0;
   for (const row of [
-    ...ctx.db.apiKey.byOwnerStatus.filter([ownerSubject, ApiKeyStatus.Active]),
+    ...ctx.db.apiKey.byOwnerStatus.filter([owner, ApiKeyStatus.Active]),
   ]) {
     if (isExpired(row, ctx.timestamp)) {
       markExpired(ctx, row);
@@ -293,7 +299,7 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
     keyId,
     prefix,
     hash: hashApiKey(key),
-    ownerSubject,
+    owner,
     name,
     scopes,
     metadataJson,
@@ -308,7 +314,7 @@ export function createApiKeyInTx(ctx: WriteCtx, args: CreateApiKeyArgs) {
   recordUsage(ctx, {
     keyId: row.keyId,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     action: 'create',
     allowed: true,
     reason: 'created',
@@ -321,14 +327,20 @@ function denied(
   args: {
     keyId?: string | undefined;
     prefix?: string | undefined;
-    ownerSubject?: string | undefined;
+    owner?: string | undefined;
     action: string;
     reason: DenialReason;
     record?: boolean | undefined;
   }
 ): ApiKeyVerifyResult {
   if (args.record !== false) recordUsage(ctx, { ...args, allowed: false });
-  return { allowed: false, reason: args.reason, prefix: args.prefix };
+  return {
+    allowed: false,
+    reason: args.reason,
+    prefix: args.prefix,
+    // An invalid key proves only that the caller has its prefix.
+    owner: args.reason === 'invalid_key' ? undefined : args.owner,
+  };
 }
 
 export function verifyApiKey(
@@ -361,7 +373,7 @@ export function verifyApiKey(
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
-      ownerSubject: row.ownerSubject,
+      owner: row.owner,
       action,
       reason: 'invalid_key',
     });
@@ -370,7 +382,7 @@ export function verifyApiKey(
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
-      ownerSubject: row.ownerSubject,
+      owner: row.owner,
       action,
       reason: 'revoked',
     });
@@ -380,7 +392,7 @@ export function verifyApiKey(
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
-      ownerSubject: row.ownerSubject,
+      owner: row.owner,
       action,
       reason: 'expired',
     });
@@ -389,7 +401,7 @@ export function verifyApiKey(
     return denied(ctx, {
       keyId: row.keyId,
       prefix: row.prefix,
-      ownerSubject: row.ownerSubject,
+      owner: row.owner,
       action,
       reason: 'scope_denied',
     });
@@ -401,7 +413,7 @@ export function verifyApiKey(
   recordUsage(ctx, {
     keyId: row.keyId,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     action,
     allowed: true,
     reason: 'allowed',
@@ -411,28 +423,26 @@ export function verifyApiKey(
     reason: 'allowed',
     keyId: row.keyId,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     scopes: row.scopes,
     metadataJson: row.metadataJson,
   };
 }
 
-function canManageKey(ctx: WriteCtx, row: ApiKeyRow, subject: string) {
-  return row.ownerSubject === subject || isAdmin(ctx);
+function canManageKey(ctx: WriteCtx, row: ApiKeyRow, owner: string) {
+  return row.owner === owner || isAdmin(ctx);
 }
 
 export function revokeApiKeyInTx(
   ctx: WriteCtx,
-  args: { keyId: string; ownerSubject?: string | undefined }
+  args: { keyId: string; owner?: string | undefined }
 ): void {
   const keyId = args.keyId.trim();
   if (!keyId) throwSenderError(errors.invalidKeyId);
   const row = ctx.db.apiKey.keyId.find(keyId);
   if (!row) throwSenderError(errors.notFound);
-  const subject = normalizeOwnerSubject(
-    args.ownerSubject ?? ctx.sender.toHexString()
-  );
-  if (!canManageKey(ctx, row, subject)) throwSenderError(errors.notAuthorized);
+  const owner = normalizeOwner(args.owner ?? ctx.sender.toHexString());
+  if (!canManageKey(ctx, row, owner)) throwSenderError(errors.notAuthorized);
   if (row.status.tag === 'Revoked') return;
   ctx.db.apiKey.keyId.update({
     ...row,
@@ -443,7 +453,7 @@ export function revokeApiKeyInTx(
   recordUsage(ctx, {
     keyId: row.keyId,
     prefix: row.prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     action: 'revoke',
     allowed: true,
     reason: 'revoked',
@@ -454,7 +464,7 @@ export function rotateApiKeyInTx(
   ctx: WriteCtx,
   args: {
     keyId: string;
-    ownerSubject?: string | undefined;
+    owner?: string | undefined;
     expiresInSeconds?: number | undefined;
     keyPrefix?: string | undefined;
   }
@@ -463,10 +473,8 @@ export function rotateApiKeyInTx(
   if (!keyId) throwSenderError(errors.invalidKeyId);
   const row = ctx.db.apiKey.keyId.find(keyId);
   if (!row) throwSenderError(errors.notFound);
-  const subject = normalizeOwnerSubject(
-    args.ownerSubject ?? ctx.sender.toHexString()
-  );
-  if (!canManageKey(ctx, row, subject)) throwSenderError(errors.notAuthorized);
+  const owner = normalizeOwner(args.owner ?? ctx.sender.toHexString());
+  if (!canManageKey(ctx, row, owner)) throwSenderError(errors.notAuthorized);
   // Only live keys rotate, so rotation never revives a key or exceeds the cap.
   if (row.status.tag === 'Revoked') throwSenderError(errors.keyRevoked);
   if (row.status.tag === 'Expired' || isExpired(row, ctx.timestamp)) {
@@ -492,7 +500,7 @@ export function rotateApiKeyInTx(
   recordUsage(ctx, {
     keyId: row.keyId,
     prefix,
-    ownerSubject: row.ownerSubject,
+    owner: row.owner,
     action: 'rotate',
     allowed: true,
     reason: 'rotated',
@@ -515,21 +523,21 @@ export const createApiKey: ProcedureExport<
   ctx.withTx(tx =>
     createApiKeyInTx(tx, {
       ...args,
-      ownerSubject: ctx.sender.toHexString(),
+      owner: ctx.sender.toHexString(),
     })
   )
 );
 
-const createApiKeyForSubjectArgs = {
-  ownerSubject: t.string(),
+const createApiKeyForOwnerArgs = {
+  owner: t.string(),
   ...createApiKeyArgs,
 };
-export const createApiKeyForSubject: ProcedureExport<
+export const createApiKeyForOwner: ProcedureExport<
   typeof spacetimedb.schemaType,
-  typeof createApiKeyForSubjectArgs,
+  typeof createApiKeyForOwnerArgs,
   typeof apiKeyCreateResult
 > = spacetimedb.procedure(
-  createApiKeyForSubjectArgs,
+  createApiKeyForOwnerArgs,
   apiKeyCreateResult,
   (ctx, args) =>
     ctx.withTx(tx => {
@@ -551,7 +559,7 @@ export const rotateApiKey: ProcedureExport<
   ctx.withTx(tx =>
     rotateApiKeyInTx(tx, {
       keyId: args.keyId,
-      ownerSubject: ctx.sender.toHexString(),
+      owner: ctx.sender.toHexString(),
       expiresInSeconds: args.expiresInSeconds,
       keyPrefix: args.keyPrefix,
     })
@@ -565,20 +573,8 @@ export const revokeApiKey: ReducerExport<
 > = spacetimedb.reducer(revokeApiKeyArgs, (ctx, args) => {
   revokeApiKeyInTx(ctx, {
     keyId: args.keyId,
-    ownerSubject: ctx.sender.toHexString(),
+    owner: ctx.sender.toHexString(),
   });
-});
-
-const revokeApiKeyForSubjectArgs = {
-  keyId: t.string(),
-  ownerSubject: t.string(),
-};
-export const revokeApiKeyForSubject: ReducerExport<
-  typeof spacetimedb.schemaType,
-  typeof revokeApiKeyForSubjectArgs
-> = spacetimedb.reducer(revokeApiKeyForSubjectArgs, (ctx, args) => {
-  requireAdmin(ctx);
-  revokeApiKeyInTx(ctx, args);
 });
 
 const setApiKeysConfigArgs = {
@@ -605,7 +601,7 @@ export const setApiKeysConfig: ReducerExport<
     retentionSeconds < MIN_RETENTION_SECONDS ||
     retentionSeconds > MAX_EXPIRATION_SECONDS
   ) {
-    throwSenderError(errors.invalidUsageRetention);
+    throwSenderError(errors.invalidRetentionSeconds);
   }
   const row = {
     singleton: true,
@@ -694,13 +690,13 @@ export const apiKeysSweep: ReducerExport<
   ctx => sweep(ctx)
 );
 
-function* ownerKeys(ctx: ViewModuleCtx, ownerSubject: string) {
+function* ownerKeys(ctx: ViewModuleCtx, owner: string) {
   for (const status of [
     ApiKeyStatus.Active,
     ApiKeyStatus.Expired,
     ApiKeyStatus.Revoked,
   ]) {
-    yield* ctx.db.apiKey.byOwnerStatus.filter([ownerSubject, status]);
+    yield* ctx.db.apiKey.byOwnerStatus.filter([owner, status]);
   }
 }
 
@@ -755,7 +751,7 @@ export const apiKeyUsageAdmin: ViewExport<
       usageId: row.usageId,
       keyId: row.keyId,
       prefix: row.prefix,
-      ownerSubject: row.ownerSubject,
+      owner: row.owner,
       action: row.action,
       allowed: row.allowed,
       reason: row.reason,

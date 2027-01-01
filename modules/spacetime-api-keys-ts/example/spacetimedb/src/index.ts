@@ -8,11 +8,6 @@ import {
 import type { Identity } from 'spacetimedb';
 import * as apiKeys from '@spacetimedb/api-keys/submodule';
 import * as gridSubmodule from '@spacetimedb/grid/submodule';
-import {
-  GRID_KIND_SQUARE,
-  GRID_MODE_OWNER,
-  GRID_ORIENTATION_FLAT,
-} from '@spacetimedb/grid/submodule';
 import * as presence from '@spacetimedb/presence/submodule';
 import { spacetimedb, type HttpCtx, type ReadCtx, type Tx } from './schema';
 import {
@@ -70,36 +65,35 @@ function assertInBounds(x: number, y: number): void {
   }
 }
 
-function ensureWorldTx(tx: Tx, ownerSubject: string) {
-  const existing = tx.db.world.ownerSubject.find(ownerSubject);
+function ensureWorldTx(tx: Tx, owner: string) {
+  const existing = tx.db.world.owner.find(owner);
   if (existing) return existing;
 
   const grid = tx.db.grid.grid.insert({
     id: 0n,
-    ownerUserId: ownerSubject,
+    owner,
     name: 'Colony Grid',
-    kind: GRID_KIND_SQUARE,
-    orientation: GRID_ORIENTATION_FLAT,
+    kind: gridSubmodule.GridKind.Square,
     width: COLONY_WIDTH,
     height: COLONY_HEIGHT,
     defaultCost: 1,
     connectivity: 4,
-    mode: GRID_MODE_OWNER,
+    mode: gridSubmodule.GridMode.Owner,
     createdAt: tx.timestamp,
     updatedAt: tx.timestamp,
   });
 
   const row = tx.db.world.insert({
-    ownerSubject,
+    owner,
     gridId: grid.id,
     name: 'Colony',
     createdAt: tx.timestamp,
     updatedAt: tx.timestamp,
   });
-  seedGrid(tx, grid.id, ownerSubject);
+  seedGrid(tx, grid.id, owner);
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     '',
     'colony.created',
     true,
@@ -109,7 +103,7 @@ function ensureWorldTx(tx: Tx, ownerSubject: string) {
   return row;
 }
 
-function seedGrid(tx: Tx, gridId: bigint, ownerSubject: string): void {
+function seedGrid(tx: Tx, gridId: bigint, owner: string): void {
   const seedCells = [
     [2, 1, 'grass'],
     [3, 1, 'grass'],
@@ -134,7 +128,7 @@ function seedGrid(tx: Tx, gridId: bigint, ownerSubject: string): void {
   tx.db.grid.gridEntity.insert({
     id: 0n,
     gridId,
-    ownerUserId: ownerSubject,
+    owner,
     x: 5,
     y: 3,
     kind: 'dome',
@@ -147,7 +141,7 @@ function seedGrid(tx: Tx, gridId: bigint, ownerSubject: string): void {
 
 function insertEvent(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   action: string,
   allowed: boolean,
@@ -156,7 +150,7 @@ function insertEvent(
 ): void {
   tx.db.worldEvent.insert({
     eventId: 0n,
-    ownerSubject,
+    owner,
     keyPrefix,
     action,
     allowed,
@@ -166,7 +160,7 @@ function insertEvent(
   });
 
   // Rejected attempts must not push real activity out of the feed.
-  const rows = [...tx.db.worldEvent.ownerSubject.filter(ownerSubject)].filter(
+  const rows = [...tx.db.worldEvent.owner.filter(owner)].filter(
     row => row.allowed === allowed
   );
   if (rows.length <= EVENT_RETAIN) return;
@@ -217,17 +211,17 @@ function upsertTerrain(
 
 function doTerraform(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   x: number,
   y: number,
   terrain: string
 ) {
-  const w = ensureWorldTx(tx, ownerSubject);
+  const w = ensureWorldTx(tx, owner);
   upsertTerrain(tx, w.gridId, x, y, terrain);
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     keyPrefix,
     'terraform',
     true,
@@ -246,7 +240,7 @@ function mergeRoadMask(a: string, b: string): string {
 
 function doBuild(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   x: number,
   y: number,
@@ -256,7 +250,7 @@ function doBuild(
   assertInBounds(x, y);
   if (!STRUCTURE_KINDS.has(kind))
     throw new SenderError(`world.invalid_kind:${kind}`);
-  const w = ensureWorldTx(tx, ownerSubject);
+  const w = ensureWorldTx(tx, owner);
   const occupant = findEntityAt(tx, w.gridId, x, y);
   if (occupant) {
     // Dragging a road into an existing road links them.
@@ -277,7 +271,7 @@ function doBuild(
   const entity = tx.db.grid.gridEntity.insert({
     id: 0n,
     gridId: w.gridId,
-    ownerUserId: ownerSubject,
+    owner,
     x,
     y,
     kind,
@@ -288,7 +282,7 @@ function doBuild(
   });
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     keyPrefix,
     'build',
     true,
@@ -300,20 +294,20 @@ function doBuild(
 
 function doUnbuild(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   x: number,
   y: number
 ) {
   assertInBounds(x, y);
-  const w = ensureWorldTx(tx, ownerSubject);
+  const w = ensureWorldTx(tx, owner);
   const entity = findEntityAt(tx, w.gridId, x, y);
   if (!entity || !STRUCTURE_KINDS.has(entity.kind))
     throw new SenderError(`world.nothing_to_remove:${x},${y}`);
   tx.db.grid.gridEntity.delete(entity);
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     keyPrefix,
     'unbuild',
     true,
@@ -325,7 +319,7 @@ function doUnbuild(
 
 function doPlant(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   x: number,
   y: number,
@@ -334,13 +328,13 @@ function doPlant(
   assertInBounds(x, y);
   if (!NATURE_KINDS.has(kind))
     throw new SenderError(`world.invalid_kind:${kind}`);
-  const w = ensureWorldTx(tx, ownerSubject);
+  const w = ensureWorldTx(tx, owner);
   if (findEntityAt(tx, w.gridId, x, y))
     throw new SenderError(`world.cell_occupied:${x},${y}`);
   const entity = tx.db.grid.gridEntity.insert({
     id: 0n,
     gridId: w.gridId,
-    ownerUserId: ownerSubject,
+    owner,
     x,
     y,
     kind,
@@ -351,7 +345,7 @@ function doPlant(
   });
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     keyPrefix,
     'plant',
     true,
@@ -363,20 +357,20 @@ function doPlant(
 
 function doClear(
   tx: Tx,
-  ownerSubject: string,
+  owner: string,
   keyPrefix: string,
   x: number,
   y: number
 ) {
   assertInBounds(x, y);
-  const w = ensureWorldTx(tx, ownerSubject);
+  const w = ensureWorldTx(tx, owner);
   const entity = findEntityAt(tx, w.gridId, x, y);
   if (!entity || STRUCTURE_KINDS.has(entity.kind))
     throw new SenderError(`world.nothing_to_clear:${x},${y}`);
   tx.db.grid.gridEntity.delete(entity);
   insertEvent(
     tx,
-    ownerSubject,
+    owner,
     keyPrefix,
     'clear',
     true,
@@ -386,8 +380,8 @@ function doClear(
   return { x, y };
 }
 
-function readWorldSnapshot(tx: Tx, ownerSubject: string) {
-  const w = ensureWorldTx(tx, ownerSubject);
+function readWorldSnapshot(tx: Tx, owner: string) {
+  const w = ensureWorldTx(tx, owner);
   return {
     world: w,
     grid: tx.db.grid.grid.id.find(w.gridId),
@@ -395,10 +389,6 @@ function readWorldSnapshot(tx: Tx, ownerSubject: string) {
     entities: [...tx.db.grid.gridEntity.gridId.filter(w.gridId)],
   };
 }
-
-// Only denials that prove the caller holds the real key. Otherwise anyone who
-// saw a key prefix could fill the feed.
-const LOGGED_DENIALS = new Set(['revoked', 'expired', 'scope_denied']);
 
 function verifyKey(
   tx: Tx,
@@ -413,15 +403,10 @@ function verifyKey(
     action,
   });
   if (!result.allowed) {
-    // verifyApiKey does not return the owner of a denied key.
-    const ownerSubject =
-      LOGGED_DENIALS.has(result.reason) && result.prefix
-        ? tx.db.apiKeys.apiKey.prefix.find(result.prefix)?.ownerSubject
-        : undefined;
-    if (ownerSubject) {
+    if (result.owner) {
       insertEvent(
         tx,
-        ownerSubject,
+        result.owner,
         result.prefix ?? '',
         action,
         false,
@@ -439,12 +424,7 @@ function handleAuthedWorldAction(
   req: Request,
   requiredScope: string,
   action: string,
-  fn: (
-    tx: Tx,
-    ownerSubject: string,
-    keyPrefix: string,
-    scopes: string[]
-  ) => unknown
+  fn: (tx: Tx, owner: string, keyPrefix: string, scopes: string[]) => unknown
 ): SyncResponse {
   try {
     const out = ctx.withTx((tx: Tx) => {
@@ -457,7 +437,7 @@ function handleAuthedWorldAction(
       }
       return {
         ok: true,
-        value: fn(tx, auth.ownerSubject, auth.prefix, auth.scopes),
+        value: fn(tx, auth.owner, auth.prefix, auth.scopes),
       };
     });
     if (out?.error) return errorResponse(out.error, out.status);
@@ -470,40 +450,32 @@ function handleAuthedWorldAction(
 
 export const ensureWorld = spacetimedb.procedure(
   {},
-  t.object('EnsureWorldResult', { ownerSubject: t.string(), gridId: t.u64() }),
+  t.object('EnsureWorldResult', { owner: t.string(), gridId: t.u64() }),
   ctx =>
     ctx.withTx(tx => {
       const w = ensureWorldTx(tx, senderSubject(ctx));
-      return { ownerSubject: w.ownerSubject, gridId: w.gridId };
+      return { owner: w.owner, gridId: w.gridId };
     })
 );
 
 export const resetWorld = spacetimedb.reducer({}, ctx => {
-  const ownerSubject = senderSubject(ctx);
-  const world = ctx.db.world.ownerSubject.find(ownerSubject);
+  const owner = senderSubject(ctx);
+  const world = ctx.db.world.owner.find(owner);
   if (world) {
     // Keep the grid ID so connected clients keep their subscriptions.
     ctx.db.grid.cellState.gridId.delete(world.gridId);
     ctx.db.grid.gridEntity.gridId.delete(world.gridId);
-    seedGrid(ctx, world.gridId, ownerSubject);
-    ctx.db.world.ownerSubject.update({ ...world, updatedAt: ctx.timestamp });
+    seedGrid(ctx, world.gridId, owner);
+    ctx.db.world.owner.update({ ...world, updatedAt: ctx.timestamp });
   } else {
-    ensureWorldTx(ctx, ownerSubject);
+    ensureWorldTx(ctx, owner);
   }
-  insertEvent(
-    ctx,
-    ownerSubject,
-    '',
-    'colony.reset',
-    true,
-    'reset',
-    'Colony reset'
-  );
+  insertEvent(ctx, owner, '', 'colony.reset', true, 'reset', 'Colony reset');
 });
 
 export const clearWorldEvents = spacetimedb.reducer({}, ctx => {
-  const ownerSubject = senderSubject(ctx);
-  for (const row of [...ctx.db.worldEvent.ownerSubject.filter(ownerSubject)]) {
+  const owner = senderSubject(ctx);
+  for (const row of [...ctx.db.worldEvent.owner.filter(owner)]) {
     ctx.db.worldEvent.delete(row);
   }
 });
@@ -547,7 +519,7 @@ export const clear = spacetimedb.reducer(
 export const joinColony = spacetimedb.procedure(
   { key: t.string() },
   t.object('JoinColonyResult', {
-    ownerSubject: t.string(),
+    owner: t.string(),
     gridId: t.u64(),
     scopes: t.array(t.string()),
   }),
@@ -556,9 +528,9 @@ export const joinColony = spacetimedb.procedure(
     const out = ctx.withTx(tx => {
       const auth = verifyKey(tx, args.key.trim(), SCOPE_VIEW, 'join');
       if (!auth.allowed) return { error: auth.reason };
-      const w = ensureWorldTx(tx, auth.ownerSubject);
+      const w = ensureWorldTx(tx, auth.owner);
       const member = {
-        memberKey: `${senderSubject(ctx)}/${auth.ownerSubject}`,
+        memberKey: `${senderSubject(ctx)}/${auth.owner}`,
         keyId: auth.keyId,
         prefix: auth.prefix,
       };
@@ -569,7 +541,7 @@ export const joinColony = spacetimedb.procedure(
       }
       return {
         result: {
-          ownerSubject: auth.ownerSubject,
+          owner: auth.owner,
           gridId: w.gridId,
           scopes: auth.scopes,
         },
@@ -694,9 +666,7 @@ export const colonyPresence = spacetimedb.view(
   ctx => {
     const out = [];
     for (const w of ctx.db.world.iter()) {
-      for (const p of ctx.db.presence.presenceEntry.scope.filter(
-        w.ownerSubject
-      )) {
+      for (const p of ctx.db.presence.presenceEntry.scope.filter(w.owner)) {
         out.push(p);
       }
     }
@@ -710,9 +680,9 @@ export const colonySnapshot = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_VIEW,
     'snapshot',
-    (tx, ownerSubject, _keyPrefix, scopes) => {
-      const snapshot = readWorldSnapshot(tx, ownerSubject);
-      return { ...snapshot, ownerSubject, scopes };
+    (tx, owner, _keyPrefix, scopes) => {
+      const snapshot = readWorldSnapshot(tx, owner);
+      return { ...snapshot, owner, scopes };
     }
   )
 );
@@ -723,11 +693,11 @@ export const colonyTerraform = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_TERRAFORM,
     'terraform',
-    (tx, ownerSubject, keyPrefix) => {
+    (tx, owner, keyPrefix) => {
       const body = asObject(safeJson(req));
       return doTerraform(
         tx,
-        ownerSubject,
+        owner,
         keyPrefix,
         asI32(body.x, 'x'),
         asI32(body.y, 'y'),
@@ -743,11 +713,11 @@ export const colonyBuild = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_BUILD,
     'build',
-    (tx, ownerSubject, keyPrefix) => {
+    (tx, owner, keyPrefix) => {
       const body = asObject(safeJson(req));
       return doBuild(
         tx,
-        ownerSubject,
+        owner,
         keyPrefix,
         asI32(body.x, 'x'),
         asI32(body.y, 'y'),
@@ -764,11 +734,11 @@ export const colonyUnbuild = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_BUILD,
     'unbuild',
-    (tx, ownerSubject, keyPrefix) => {
+    (tx, owner, keyPrefix) => {
       const body = asObject(safeJson(req));
       return doUnbuild(
         tx,
-        ownerSubject,
+        owner,
         keyPrefix,
         asI32(body.x, 'x'),
         asI32(body.y, 'y')
@@ -783,11 +753,11 @@ export const colonyPlant = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_PLANT,
     'plant',
-    (tx, ownerSubject, keyPrefix) => {
+    (tx, owner, keyPrefix) => {
       const body = asObject(safeJson(req));
       return doPlant(
         tx,
-        ownerSubject,
+        owner,
         keyPrefix,
         asI32(body.x, 'x'),
         asI32(body.y, 'y'),
@@ -803,11 +773,11 @@ export const colonyClear = spacetimedb.httpHandler((ctx, req) =>
     req,
     SCOPE_PLANT,
     'clear',
-    (tx, ownerSubject, keyPrefix) => {
+    (tx, owner, keyPrefix) => {
       const body = asObject(safeJson(req));
       return doClear(
         tx,
-        ownerSubject,
+        owner,
         keyPrefix,
         asI32(body.x, 'x'),
         asI32(body.y, 'y')

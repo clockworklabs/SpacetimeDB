@@ -1,10 +1,4 @@
-export {
-  type Coord,
-  type GridKind,
-  type HexOrientation,
-  type Connectivity,
-  coordKey,
-} from './coords.js';
+export { type Coord, type Connectivity, GridKind, coordKey } from './coords.js';
 
 export { neighbors } from './neighbors.js';
 

@@ -85,7 +85,7 @@ export const playerUnit = table(
   {
     entityId: t.u64().primaryKey(),
     matchId: t.u64().index(),
-    ownerUserId: t.string().index(),
+    owner: t.string().index(),
     typeId: t.string().index(),
     currentHp: t.i32(),
     hasMoved: t.bool(),

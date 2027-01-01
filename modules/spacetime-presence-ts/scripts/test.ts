@@ -101,7 +101,10 @@ process.stdout.write('presence helpers\n');
     'upsert uses the configured default TTL'
   );
   tx.timestamp = new Timestamp(10_000_000n);
-  const touched = touchPresence(tx, 'room:1', 'user:alice');
+  const touched = touchPresence(tx, {
+    scope: 'room:1',
+    subject: 'user:alice',
+  });
   assert(
     touched.expiresAt.microsSinceUnixEpoch === 55_000_000n,
     'touch uses the configured default TTL'
@@ -144,7 +147,11 @@ assert(
     ttlSeconds: 30,
   });
   tx.timestamp = new Timestamp(10_000_000n);
-  const row = touchPresence(tx, 'room:1', 'user:alice', 30);
+  const row = touchPresence(tx, {
+    scope: 'room:1',
+    subject: 'user:alice',
+    ttlSeconds: 30,
+  });
   assert(
     row.status === 'away' &&
       row.activity === 'editing' &&
@@ -163,7 +170,11 @@ assert(
     ttlSeconds: 5,
   });
   tx.timestamp = new Timestamp(10_000_000n);
-  const row = touchPresence(tx, 'room:1', 'user:alice', 30);
+  const row = touchPresence(tx, {
+    scope: 'room:1',
+    subject: 'user:alice',
+    ttlSeconds: 30,
+  });
   assert(
     row.status === 'online' &&
       row.payloadJson === undefined &&
@@ -199,7 +210,10 @@ assert(
     subject: 'user:alice',
     ttlSeconds: 10,
   });
-  const removed = removePresence(tx, 'room:1', 'user:alice');
+  const removed = removePresence(tx, {
+    scope: 'room:1',
+    subject: 'user:alice',
+  });
   assert(removed, 'removePresence returns true for existing row');
   assert(tx.rows.size === 0, 'removePresence deletes row');
 }
@@ -232,6 +246,11 @@ process.stdout.write('\npresence config\n');
   assert(
     config?.defaultTtlSeconds === 45 && config.sweepBatch === 750,
     'configuration updates an existing row'
+  );
+  updatePresenceConfig(ctx, { sweepBatch: 800 });
+  assert(
+    config?.defaultTtlSeconds === 45 && config.sweepBatch === 800,
+    'configuration keeps omitted settings'
   );
   assertThrows(
     () =>

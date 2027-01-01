@@ -22,15 +22,18 @@ export type CellState = __Infer<typeof CellState>;
 
 export const Grid = __t.object("Grid", {
   id: __t.u64(),
-  ownerUserId: __t.string(),
+  owner: __t.string(),
   name: __t.string(),
-  kind: __t.string(),
-  orientation: __t.string(),
+  get kind() {
+    return GridKind;
+  },
   width: __t.i32(),
   height: __t.i32(),
   defaultCost: __t.i32(),
   connectivity: __t.i32(),
-  mode: __t.string(),
+  get mode() {
+    return GridMode;
+  },
   createdAt: __t.timestamp(),
   updatedAt: __t.timestamp(),
 });
@@ -39,7 +42,7 @@ export type Grid = __Infer<typeof Grid>;
 export const GridEntity = __t.object("GridEntity", {
   id: __t.u64(),
   gridId: __t.u64(),
-  ownerUserId: __t.string(),
+  owner: __t.string(),
   x: __t.i32(),
   y: __t.i32(),
   kind: __t.string(),
@@ -49,4 +52,18 @@ export const GridEntity = __t.object("GridEntity", {
   updatedAt: __t.timestamp(),
 });
 export type GridEntity = __Infer<typeof GridEntity>;
+
+// The tagged union or sum type for the algebraic type `GridKind`.
+export const GridKind = __t.enum("GridKind", {
+  Square: __t.unit(),
+  Hex: __t.unit(),
+});
+export type GridKind = __Infer<typeof GridKind>;
+
+// The tagged union or sum type for the algebraic type `GridMode`.
+export const GridMode = __t.enum("GridMode", {
+  Owner: __t.unit(),
+  Collaborative: __t.unit(),
+});
+export type GridMode = __Infer<typeof GridMode>;
 

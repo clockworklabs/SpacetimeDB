@@ -433,7 +433,7 @@ function finishDuel(
   });
   log(ctx, d.roomId, round, message);
   if (duelRoom(ctx, d.roomId)?.pool === AI_DUEL_POOL) {
-    lobby.closeRoom(ctx.as.lobby, d.roomId);
+    lobby.closeRoom(ctx.as.lobby, { roomId: d.roomId });
   } else {
     lobby.reportMatchResult(ctx.as.lobby, { roomId: d.roomId, winnerSubject });
   }
@@ -457,7 +457,7 @@ function settleForfeit(ctx: WriteCtx, d: DuelRow, resigning?: string): boolean {
   }
   if (room?.status.tag === lobby.RoomStatus.Ready.tag) {
     if (!resigning) return false;
-    lobby.leaveRoomForSubject(ctx.as.lobby, {
+    lobby.leaveRoomInTx(ctx.as.lobby, {
       roomId: d.roomId,
       subject: resigning,
     });
@@ -665,7 +665,7 @@ export const findDuel = spacetimedb.reducer({}, ctx => {
   const subject = subjectFor(ctx);
   forfeitOpenDuels(ctx, subject);
   const p = ensurePilot(ctx, subject);
-  const result = lobby.joinRankedQueueForSubject(ctx.as.lobby, {
+  const result = lobby.joinRankedQueue(ctx.as.lobby, {
     pool: DUEL_POOL,
     subject,
     ratingPool: RATING_POOL,
@@ -682,14 +682,14 @@ export const fallbackToAi = spacetimedb.reducer({}, ctx => {
   const p = ensurePilot(ctx, subject);
   const aiPilot = ensureAiPilot(ctx);
   // AI rooms report no result, so this pool never gains ratings.
-  lobby.joinRankedQueueForSubject(ctx.as.lobby, {
+  lobby.joinRankedQueue(ctx.as.lobby, {
     pool: AI_DUEL_POOL,
     subject,
     ratingPool: AI_DUEL_POOL,
     attributesJson: JSON.stringify({ shipClass: p.shipClass.tag }),
     ttlSeconds: 120,
   });
-  const result = lobby.joinRankedQueueForSubject(ctx.as.lobby, {
+  const result = lobby.joinRankedQueue(ctx.as.lobby, {
     pool: AI_DUEL_POOL,
     subject: AI_SUBJECT,
     ratingPool: AI_DUEL_POOL,
@@ -697,8 +697,8 @@ export const fallbackToAi = spacetimedb.reducer({}, ctx => {
     ttlSeconds: 120,
   });
   if (result.roomId === undefined) fail('ai_match_failed');
-  lobby.joinRoomForSubject(ctx.as.lobby, { roomId: result.roomId, subject });
-  lobby.joinRoomForSubject(ctx.as.lobby, {
+  lobby.joinRoomInTx(ctx.as.lobby, { roomId: result.roomId, subject });
+  lobby.joinRoomInTx(ctx.as.lobby, {
     roomId: result.roomId,
     subject: AI_SUBJECT,
   });
@@ -716,7 +716,7 @@ export const joinDuelRoom = spacetimedb.reducer(
   (ctx, args) => {
     const subject = subjectFor(ctx);
     ensurePilot(ctx, subject);
-    lobby.joinRoomForSubject(ctx.as.lobby, { roomId: args.roomId, subject });
+    lobby.joinRoomInTx(ctx.as.lobby, { roomId: args.roomId, subject });
     refreshDuelStatus(ctx, args.roomId);
   }
 );
@@ -799,7 +799,7 @@ export const forfeitDisconnected = spacetimedb.reducer(
       ...ctx.db.lobby.lobbyQueueTicket.bySubject.filter(subject),
     ]) {
       if (ticket.status.tag !== lobby.TicketStatus.Queued.tag) continue;
-      lobby.cancelTicketForSubject(ctx.as.lobby, {
+      lobby.cancelTicketInTx(ctx.as.lobby, {
         ticketId: ticket.ticketId,
         subject,
       });

@@ -9,18 +9,26 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
+import {
+  GridKind,
+  GridMode,
+} from "./types";
+
 
 export default __t.row({
   id: __t.u64().primaryKey(),
-  ownerUserId: __t.string().name("owner_user_id"),
+  owner: __t.string(),
   name: __t.string(),
-  kind: __t.string(),
-  orientation: __t.string(),
+  get kind() {
+    return GridKind;
+  },
   width: __t.i32(),
   height: __t.i32(),
   defaultCost: __t.i32().name("default_cost"),
   connectivity: __t.i32(),
-  mode: __t.string(),
+  get mode() {
+    return GridMode;
+  },
   createdAt: __t.timestamp().name("created_at"),
   updatedAt: __t.timestamp().name("updated_at"),
 });

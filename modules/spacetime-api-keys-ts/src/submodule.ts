@@ -7,7 +7,6 @@ export {
   apiKeyStatus,
   apiKeySummary,
   apiKeyUsage,
-  t,
 } from './submodule/schema.js';
 export { install } from './submodule/install.js';
 export { errors } from './errors.js';
@@ -17,12 +16,11 @@ export {
   apiKeysAdmin,
   apiKeysSweep,
   createApiKey,
-  createApiKeyForSubject,
+  createApiKeyForOwner,
   createApiKeyInTx,
   myApiKeys,
   removeApiKeysAdmin,
   revokeApiKey,
-  revokeApiKeyForSubject,
   revokeApiKeyInTx,
   rotateApiKey,
   rotateApiKeyInTx,

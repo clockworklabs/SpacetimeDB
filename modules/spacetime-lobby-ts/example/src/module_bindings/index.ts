@@ -55,12 +55,12 @@ import PlayersRow from "./players_table";
 import ShipCatalogRow from "./ship_catalog_table";
 
 // Import namespace table schema definitions
-import Lobby_LobbyAdminMatchResultsRow from "./lobby/lobby_admin_match_results_table";
-import Lobby_LobbyAdminRoomSeatsRow from "./lobby/lobby_admin_room_seats_table";
-import Lobby_LobbyAdminRoomsRow from "./lobby/lobby_admin_rooms_table";
-import Lobby_LobbyAdminTicketsRow from "./lobby/lobby_admin_tickets_table";
+import Lobby_LobbyMatchResultsAdminRow from "./lobby/lobby_match_results_admin_table";
 import Lobby_LobbyQueueSummaryRow from "./lobby/lobby_queue_summary_table";
 import Lobby_LobbyRankedLeaderboardRow from "./lobby/lobby_ranked_leaderboard_table";
+import Lobby_LobbyRoomSeatsAdminRow from "./lobby/lobby_room_seats_admin_table";
+import Lobby_LobbyRoomsAdminRow from "./lobby/lobby_rooms_admin_table";
+import Lobby_LobbyTicketsAdminRow from "./lobby/lobby_tickets_admin_table";
 import Lobby_MyLobbyRatingsRow from "./lobby/my_lobby_ratings_table";
 import Lobby_MyLobbyRoomSeatsRow from "./lobby/my_lobby_room_seats_table";
 import Lobby_MyLobbyRoomsRow from "./lobby/my_lobby_rooms_table";
@@ -73,8 +73,8 @@ import Lobby_JoinQueueReducer from "./lobby/join_queue_reducer";
 import Lobby_JoinRoomReducer from "./lobby/join_room_reducer";
 import Lobby_LeaveRoomReducer from "./lobby/leave_room_reducer";
 import Lobby_RemoveLobbyAdminReducer from "./lobby/remove_lobby_admin_reducer";
+import Lobby_SetLobbyConfigReducer from "./lobby/set_lobby_config_reducer";
 import Lobby_SetRatingReducer from "./lobby/set_rating_reducer";
-import Lobby_UpdateConfigReducer from "./lobby/update_config_reducer";
 
 /** Type-only namespace exports for generated type groups. */
 
@@ -153,34 +153,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, PlayersRow),
-  "lobby.lobbyAdminMatchResults": __table({
-    name: 'lobby.lobby_admin_match_results',
+  "lobby.lobbyMatchResultsAdmin": __table({
+    name: 'lobby.lobby_match_results_admin',
     indexes: [
     ],
     constraints: [
     ],
-  }, Lobby_LobbyAdminMatchResultsRow),
-  "lobby.lobbyAdminRoomSeats": __table({
-    name: 'lobby.lobby_admin_room_seats',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, Lobby_LobbyAdminRoomSeatsRow),
-  "lobby.lobbyAdminRooms": __table({
-    name: 'lobby.lobby_admin_rooms',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, Lobby_LobbyAdminRoomsRow),
-  "lobby.lobbyAdminTickets": __table({
-    name: 'lobby.lobby_admin_tickets',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, Lobby_LobbyAdminTicketsRow),
+  }, Lobby_LobbyMatchResultsAdminRow),
   "lobby.lobbyQueueSummary": __table({
     name: 'lobby.lobby_queue_summary',
     indexes: [
@@ -195,6 +174,27 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, Lobby_LobbyRankedLeaderboardRow),
+  "lobby.lobbyRoomSeatsAdmin": __table({
+    name: 'lobby.lobby_room_seats_admin',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, Lobby_LobbyRoomSeatsAdminRow),
+  "lobby.lobbyRoomsAdmin": __table({
+    name: 'lobby.lobby_rooms_admin',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, Lobby_LobbyRoomsAdminRow),
+  "lobby.lobbyTicketsAdmin": __table({
+    name: 'lobby.lobby_tickets_admin',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, Lobby_LobbyTicketsAdminRow),
   "lobby.myLobbyRatings": __table({
     name: 'lobby.my_lobby_ratings',
     indexes: [
@@ -240,8 +240,8 @@ const reducersSchema = __reducers(
   __reducerSchema("lobby.join_room", Lobby_JoinRoomReducer, "lobby.joinRoom"),
   __reducerSchema("lobby.leave_room", Lobby_LeaveRoomReducer, "lobby.leaveRoom"),
   __reducerSchema("lobby.remove_lobby_admin", Lobby_RemoveLobbyAdminReducer, "lobby.removeLobbyAdmin"),
+  __reducerSchema("lobby.set_lobby_config", Lobby_SetLobbyConfigReducer, "lobby.setLobbyConfig"),
   __reducerSchema("lobby.set_rating", Lobby_SetRatingReducer, "lobby.setRating"),
-  __reducerSchema("lobby.update_config", Lobby_UpdateConfigReducer, "lobby.updateConfig"),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -274,12 +274,12 @@ export const tables = {
   myProfile: __qb.myProfile,
   players: __qb.players,
   lobby: {
-    lobbyAdminMatchResults: __qb["lobby.lobbyAdminMatchResults"],
-    lobbyAdminRoomSeats: __qb["lobby.lobbyAdminRoomSeats"],
-    lobbyAdminRooms: __qb["lobby.lobbyAdminRooms"],
-    lobbyAdminTickets: __qb["lobby.lobbyAdminTickets"],
+    lobbyMatchResultsAdmin: __qb["lobby.lobbyMatchResultsAdmin"],
     lobbyQueueSummary: __qb["lobby.lobbyQueueSummary"],
     lobbyRankedLeaderboard: __qb["lobby.lobbyRankedLeaderboard"],
+    lobbyRoomSeatsAdmin: __qb["lobby.lobbyRoomSeatsAdmin"],
+    lobbyRoomsAdmin: __qb["lobby.lobbyRoomsAdmin"],
+    lobbyTicketsAdmin: __qb["lobby.lobbyTicketsAdmin"],
     myLobbyRatings: __qb["lobby.myLobbyRatings"],
     myLobbyRoomSeats: __qb["lobby.myLobbyRoomSeats"],
     myLobbyRooms: __qb["lobby.myLobbyRooms"],
@@ -304,8 +304,8 @@ export const reducers = {
     joinRoom: __reducerAccessors["lobby.joinRoom"],
     leaveRoom: __reducerAccessors["lobby.leaveRoom"],
     removeLobbyAdmin: __reducerAccessors["lobby.removeLobbyAdmin"],
+    setLobbyConfig: __reducerAccessors["lobby.setLobbyConfig"],
     setRating: __reducerAccessors["lobby.setRating"],
-    updateConfig: __reducerAccessors["lobby.updateConfig"],
   },
 } as const;
 

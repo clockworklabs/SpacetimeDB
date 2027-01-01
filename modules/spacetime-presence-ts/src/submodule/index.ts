@@ -141,7 +141,10 @@ export const heartbeat: ProcedureExport<
 
 export const clearPresence: ReducerExport<typeof spacetimedb.schemaType, {}> =
   spacetimedb.reducer({}, ctx => {
-    removePresence(ctx, GLOBAL_SCOPE, ctx.sender.toHexString());
+    removePresence(ctx, {
+      scope: GLOBAL_SCOPE,
+      subject: ctx.sender.toHexString(),
+    });
   });
 
 const runSweepResult = t.u32();
@@ -184,11 +187,14 @@ export const removePresenceAdmin: ReducerExport<
   ctx.db.presenceAdminIdentity.delete(row);
 });
 
-const updateConfigArgs = { defaultTtlSeconds: t.u32(), sweepBatch: t.u32() };
-export const updateConfig: ReducerExport<
+const setPresenceConfigArgs = {
+  defaultTtlSeconds: t.option(t.u32()),
+  sweepBatch: t.option(t.u32()),
+};
+export const setPresenceConfig: ReducerExport<
   typeof spacetimedb.schemaType,
-  typeof updateConfigArgs
-> = spacetimedb.reducer(updateConfigArgs, (ctx, args) => {
+  typeof setPresenceConfigArgs
+> = spacetimedb.reducer(setPresenceConfigArgs, (ctx, args) => {
   requireAdmin(ctx);
   updatePresenceConfig(ctx, args);
 });

@@ -10,10 +10,16 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default {
-  defaultTicketTtlSeconds: __t.u32(),
-  maxMatchSize: __t.u32(),
-  readyTimeoutSeconds: __t.u32(),
-  activeTimeoutSeconds: __t.u32(),
-  retentionSeconds: __t.u32(),
+import {
+  ApiKeyCreateResult,
+} from "./types";
+
+export const params = {
+  owner: __t.string(),
+  name: __t.string(),
+  scopes: __t.array(__t.string()),
+  metadataJson: __t.option(__t.string()),
+  expiresInSeconds: __t.option(__t.u32()),
+  keyPrefix: __t.option(__t.string()),
 };
+export const returnType = ApiKeyCreateResult

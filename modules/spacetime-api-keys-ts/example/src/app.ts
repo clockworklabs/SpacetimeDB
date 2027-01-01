@@ -138,7 +138,7 @@ function entities(): GridEntity[] {
 }
 function events(): WorldEvent[] {
   return [...requireConn().db.worldEvent.iter()].filter(
-    e => e.ownerSubject === colonyId
+    e => e.owner === colonyId
   );
 }
 function presenceRows(): PresenceEntry[] {
@@ -251,8 +251,8 @@ function subscribeToTables(): void {
       console.error('subscription error', ctx.event)
     )
     .subscribe([
-      tables.world.where(row => row.ownerSubject.eq(colonyId)),
-      tables.worldEvent.where(row => row.ownerSubject.eq(colonyId)),
+      tables.world.where(row => row.owner.eq(colonyId)),
+      tables.worldEvent.where(row => row.owner.eq(colonyId)),
       tables.colonyGrid.where(row => row.id.eq(gridId)),
       tables.colonyCells.where(row => row.gridId.eq(gridId)),
       tables.colonyEntities.where(row => row.gridId.eq(gridId)),
@@ -477,7 +477,7 @@ function renderFeed(): void {
 function renderKeys(): void {
   if (mode !== 'owner') return;
   const keys = apiKeyRows()
-    .filter(k => k.ownerSubject === colonyId)
+    .filter(k => k.owner === colonyId)
     .sort((a, b) => a.name.localeCompare(b.name));
   $('keyList').innerHTML = keys
     .filter(key => key.status.tag === 'Active')
@@ -1070,14 +1070,14 @@ async function openColony(connection: DbConnection): Promise<void> {
     holderKey = urlKey;
     setStatus('Opening colony');
     const joined = await connection.procedures.joinColony({ key: holderKey });
-    colonyId = joined.ownerSubject;
+    colonyId = joined.owner;
     gridId = joined.gridId;
     myScopes = joined.scopes;
   } else {
     mode = 'owner';
     setStatus('Preparing colony');
     const r = await connection.procedures.ensureWorld({});
-    colonyId = String(r.ownerSubject);
+    colonyId = String(r.owner);
     gridId = BigInt(r.gridId);
     myScopes = [SCOPE_VIEW, SCOPE_TERRAFORM, SCOPE_BUILD, SCOPE_PLANT];
   }

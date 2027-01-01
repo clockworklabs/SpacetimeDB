@@ -231,15 +231,15 @@ export const lobbyRankedLeaderboard: ViewExport<
     }))
 );
 
-const lobbyAdminTicketsResult: ArrayBuilder<typeof lobbyQueueTicket.rowType> =
+const lobbyTicketsAdminResult: ArrayBuilder<typeof lobbyQueueTicket.rowType> =
   t.array(lobbyQueueTicket.rowType);
-export const lobbyAdminTickets: ViewExport<
+export const lobbyTicketsAdmin: ViewExport<
   (
     ctx: ViewCtx<typeof spacetimedb.schemaType>
-  ) => Infer<typeof lobbyAdminTicketsResult>
+  ) => Infer<typeof lobbyTicketsAdminResult>
 > = spacetimedb.view(
-  { name: 'lobby_admin_tickets', public: true },
-  lobbyAdminTicketsResult,
+  { name: 'lobby_tickets_admin', public: true },
+  lobbyTicketsAdminResult,
   ctx =>
     isAdmin(ctx)
       ? newestRows(
@@ -249,16 +249,16 @@ export const lobbyAdminTickets: ViewExport<
       : []
 );
 
-const lobbyAdminRoomsResult: ArrayBuilder<typeof lobbyRoom.rowType> = t.array(
+const lobbyRoomsAdminResult: ArrayBuilder<typeof lobbyRoom.rowType> = t.array(
   lobbyRoom.rowType
 );
-export const lobbyAdminRooms: ViewExport<
+export const lobbyRoomsAdmin: ViewExport<
   (
     ctx: ViewCtx<typeof spacetimedb.schemaType>
-  ) => Infer<typeof lobbyAdminRoomsResult>
+  ) => Infer<typeof lobbyRoomsAdminResult>
 > = spacetimedb.view(
-  { name: 'lobby_admin_rooms', public: true },
-  lobbyAdminRoomsResult,
+  { name: 'lobby_rooms_admin', public: true },
+  lobbyRoomsAdminResult,
   ctx =>
     isAdmin(ctx)
       ? newestRows(
@@ -268,28 +268,28 @@ export const lobbyAdminRooms: ViewExport<
       : []
 );
 
-const lobbyAdminRoomSeatsResult: ArrayBuilder<typeof lobbyRoomSeat.rowType> =
+const lobbyRoomSeatsAdminResult: ArrayBuilder<typeof lobbyRoomSeat.rowType> =
   t.array(lobbyRoomSeat.rowType);
-export const lobbyAdminRoomSeats: ViewExport<
+export const lobbyRoomSeatsAdmin: ViewExport<
   (
     ctx: ViewCtx<typeof spacetimedb.schemaType>
-  ) => Infer<typeof lobbyAdminRoomSeatsResult>
+  ) => Infer<typeof lobbyRoomSeatsAdminResult>
 > = spacetimedb.view(
-  { name: 'lobby_admin_room_seats', public: true },
-  lobbyAdminRoomSeatsResult,
+  { name: 'lobby_room_seats_admin', public: true },
+  lobbyRoomSeatsAdminResult,
   ctx => (isAdmin(ctx) ? take(ctx.db.lobbyRoomSeat.iter(), 1000) : [])
 );
 
-const lobbyAdminMatchResultsResult: ArrayBuilder<
+const lobbyMatchResultsAdminResult: ArrayBuilder<
   typeof lobbyMatchResult.rowType
 > = t.array(lobbyMatchResult.rowType);
-export const lobbyAdminMatchResults: ViewExport<
+export const lobbyMatchResultsAdmin: ViewExport<
   (
     ctx: ViewCtx<typeof spacetimedb.schemaType>
-  ) => Infer<typeof lobbyAdminMatchResultsResult>
+  ) => Infer<typeof lobbyMatchResultsAdminResult>
 > = spacetimedb.view(
-  { name: 'lobby_admin_match_results', public: true },
-  lobbyAdminMatchResultsResult,
+  { name: 'lobby_match_results_admin', public: true },
+  lobbyMatchResultsAdminResult,
   ctx =>
     isAdmin(ctx)
       ? selectTopRows(

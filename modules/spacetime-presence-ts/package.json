@@ -11,14 +11,6 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
-    "./tables": {
-      "types": "./src/tables.ts",
-      "default": "./src/tables.ts"
-    },
-    "./presence": {
-      "types": "./src/presence.ts",
-      "default": "./src/presence.ts"
-    },
     "./submodule": {
       "types": "./src/submodule.ts",
       "default": "./src/submodule.ts"
@@ -38,14 +30,6 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
-      },
-      "./tables": {
-        "types": "./dist/tables.d.ts",
-        "default": "./dist/tables.js"
-      },
-      "./presence": {
-        "types": "./dist/presence.d.ts",
-        "default": "./dist/presence.js"
       },
       "./submodule": {
         "types": "./dist/submodule.d.ts",

@@ -66,14 +66,20 @@ export interface PresenceConfigCtxLike {
   };
 }
 
-export interface PresenceUpsertOpts {
+export interface PresenceKey {
   scope: string;
   subject: string;
+}
+
+export interface PresenceTouchOpts extends PresenceKey {
+  /** Defaults to the configured `defaultTtlSeconds`. */
+  ttlSeconds?: number;
+}
+
+export interface PresenceUpsertOpts extends PresenceTouchOpts {
   status?: string;
   activity?: string;
   payloadJson?: string;
-  /** Defaults to the configured `defaultTtlSeconds`. */
-  ttlSeconds?: number;
 }
 
 export interface PresenceInstallOpts {
@@ -155,16 +161,19 @@ export function installPresenceConfig(
 
 export function updatePresenceConfig(
   ctx: PresenceConfigCtxLike,
-  opts: Required<PresenceInstallOpts>
+  opts: PresenceInstallOpts
 ): void {
-  assertTtl(opts.defaultTtlSeconds);
-  assertSweepBatch(opts.sweepBatch);
   const existing = ctx.db.presenceConfig.singleton.find(true);
   if (!existing) throw new SenderError(errors.configMissing);
+  const defaultTtlSeconds =
+    opts.defaultTtlSeconds ?? existing.defaultTtlSeconds;
+  const sweepBatch = opts.sweepBatch ?? existing.sweepBatch;
+  assertTtl(defaultTtlSeconds);
+  assertSweepBatch(sweepBatch);
   ctx.db.presenceConfig.singleton.update({
     ...existing,
-    defaultTtlSeconds: opts.defaultTtlSeconds,
-    sweepBatch: opts.sweepBatch,
+    defaultTtlSeconds,
+    sweepBatch,
     updatedAt: ctx.timestamp,
   });
 }
@@ -202,7 +211,7 @@ export function upsertPresence(
   const existing = liveEntry(tx, key);
 
   if (!existing) {
-    removePresence(tx, scope, subject);
+    removePresence(tx, { scope, subject });
     const inserted: PresenceEntryRow = {
       key,
       scope,
@@ -235,9 +244,7 @@ export function upsertPresence(
 /** Keeps the status, activity, and payload. */
 export function touchPresence(
   tx: PresenceTxLike,
-  scope: string,
-  subject: string,
-  ttlSeconds?: number
+  { scope, subject, ttlSeconds }: PresenceTouchOpts
 ): PresenceEntryRow {
   const existing = liveEntry(tx, buildPresenceKey(scope, subject));
   if (!existing) return upsertPresence(tx, { scope, subject, ttlSeconds });
@@ -265,8 +272,7 @@ function liveEntry(tx: PresenceTxLike, key: string) {
 
 export function removePresence(
   tx: PresenceTxLike,
-  scope: string,
-  subject: string
+  { scope, subject }: PresenceKey
 ): boolean {
   const key = buildPresenceKey(scope, subject);
   const existing = tx.db.presenceEntry.key.find(key);

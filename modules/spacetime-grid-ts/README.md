@@ -62,37 +62,29 @@ The generated client calls the host operations:
 ```ts
 const gridId = await conn.procedures.createPlayerGrid({
   name: 'Arena',
-  kind: 'square',
-  orientation: 'flat',
+  kind: { tag: 'Square' },
   width: 32,
   height: 32,
   defaultCost: 1,
   connectivity: 4,
-  mode: 'owner',
+  mode: { tag: 'Owner' },
 });
 ```
 
 ## Tables
 
-To define these tables in your own schema, import their row builders:
-
-```ts
-import { gridRow, cellStateRow, gridEntityRow } from '@spacetimedb/grid/rows';
-```
-
 ### `grid`
 
-| Field              | Type              | Notes                                                                                   |
-| ------------------ | ----------------- | --------------------------------------------------------------------------------------- |
-| `id`               | `u64` PK auto-inc |                                                                                         |
-| `ownerUserId`      | `string` indexed  | Opaque identity, application user ID, or host-defined actor ID                          |
-| `name`             | `string`          |                                                                                         |
-| `kind`             | `string`          | `GRID_KIND_SQUARE` or `GRID_KIND_HEX`                                                   |
-| `orientation`      | `string`          | `GRID_ORIENTATION_FLAT` or `GRID_ORIENTATION_POINTY` (ignored when `kind === 'square'`) |
-| `width` / `height` | `i32`             | Up to 1024 each                                                                         |
-| `defaultCost`      | `i32`             | Per-cell traversal cost when no sparse row exists, 1 to 10,000                          |
-| `connectivity`     | `i32`             | Square: `4` or `8`. Hex: always `6`.                                                    |
-| `mode`             | `string`          | `GRID_MODE_OWNER` (creator-only mutation) or `GRID_MODE_COLLABORATIVE`                  |
+| Field              | Type              | Notes                                                                |
+| ------------------ | ----------------- | -------------------------------------------------------------------- |
+| `id`               | `u64` PK auto-inc |                                                                      |
+| `owner`            | `string` indexed  | An identity, a user ID, or any ID the host chooses                   |
+| `name`             | `string`          |                                                                      |
+| `kind`             | `GridKind`        | `GridKind.Square` or `GridKind.Hex`                                  |
+| `width` / `height` | `i32`             | Up to 1024 each                                                      |
+| `defaultCost`      | `i32`             | Per-cell traversal cost when no sparse row exists, 1 to 10,000       |
+| `connectivity`     | `i32`             | Square: `4` or `8`. Hex: always `6`.                                 |
+| `mode`             | `GridMode`        | `GridMode.Owner` (creator-only mutation) or `GridMode.Collaborative` |
 
 ### `cellState`
 
@@ -102,22 +94,10 @@ and costs are at most 10,000. Rows are indexed by `gridId` and by
 
 ### `gridEntity`
 
-Entities placed on the grid. Each has `ownerUserId`, `kind` (user-defined
-string), and `blocksMovement` for pathfinding. Movement uses `ownerUserId` for
-authorization.
+Entities placed on the grid. Each has `owner`, `kind` (user-defined string),
+and `blocksMovement` for pathfinding. Only the `owner` can move or remove it.
 
 Helper types `pathCell`, `pathResult`, and `reachableCell` are exported for use in your own reducer and procedure signatures.
-
-## Constants
-
-| Constant                  | Value             |
-| ------------------------- | ----------------- |
-| `GRID_KIND_SQUARE`        | `'square'`        |
-| `GRID_KIND_HEX`           | `'hex'`           |
-| `GRID_ORIENTATION_FLAT`   | `'flat'`          |
-| `GRID_ORIENTATION_POINTY` | `'pointy'`        |
-| `GRID_MODE_OWNER`         | `'owner'`         |
-| `GRID_MODE_COLLABORATIVE` | `'collaborative'` |
 
 ## API
 
@@ -129,16 +109,12 @@ Parameter objects such as `createGridParams` can be passed straight to
 Package entrypoints:
 
 - `@spacetimedb/grid/submodule` supplies the submodule tables and helpers.
-- `@spacetimedb/grid` exports the lower-level rows, procedures, and math
-  helpers.
-- `@spacetimedb/grid/procedures` exports operation parameters,
-  implementations, and result types.
-- `@spacetimedb/grid/rows` exports lower-level row builders.
-- `@spacetimedb/grid/math` exports standalone pathfinding primitives.
+- `@spacetimedb/grid` exports the helpers and math functions.
+- `@spacetimedb/grid/math` exports the math functions for clients.
 
 ### `createGrid`
 
-- Args: `name`, `kind`, `orientation`, `width`, `height`, `defaultCost`, `connectivity`, `mode`.
+- Args: `name`, `kind`, `width`, `height`, `defaultCost`, `connectivity`, `mode`.
 - Returns: `bigint` (the grid `id`).
 - Checks every argument against the [`grid`](#grid) limits. Hex `connectivity` is always set to 6.
 
@@ -164,7 +140,7 @@ Package entrypoints:
 
 - Args: `gridId`, `x`, `y`, `kind`, `blocksMovement`, `label`.
 - Returns: `bigint` (the entity `id`).
-- Entity `ownerUserId` is set to the host-supplied `owner` value.
+- Entity `owner` is set to the host-supplied `owner` value.
 
 ### `removeEntity`
 
@@ -209,6 +185,8 @@ Helpers throw `SenderError` with the stable codes in `errors`, for example
 - `findPathAstar({ start, goal, cost, neighbors, heuristic, maxExpansions })`
 - `dijkstra({ start, cost, neighbors, maxCost, maxExpansions })` returns `{ cells, limitReached }`. The map uses `coordKey`. If `limitReached` is true, the map can be incomplete.
 - `coordKey(coord)` returns a string key for a `Map`.
+
+Pass a grid row's `kind` as it is, or use `GridKind.Square` and `GridKind.Hex`.
 
 Types: `Coord`, `GridKind`, `Connectivity`.
 

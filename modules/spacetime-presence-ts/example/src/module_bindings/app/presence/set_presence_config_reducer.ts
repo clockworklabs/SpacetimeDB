@@ -11,6 +11,6 @@ import {
 } from "spacetimedb";
 
 export default {
-  keyId: __t.string(),
-  ownerSubject: __t.string(),
+  defaultTtlSeconds: __t.option(__t.u32()),
+  sweepBatch: __t.option(__t.u32()),
 };

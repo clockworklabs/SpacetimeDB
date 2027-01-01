@@ -12,7 +12,7 @@ export {
   presenceSweep,
   removePresenceAdmin,
   runSweep,
-  updateConfig,
+  setPresenceConfig,
 } from './submodule/index.js';
 export {
   errors,
@@ -20,6 +20,8 @@ export {
   touchPresence,
   upsertPresence,
   type PresenceEntryRow,
+  type PresenceKey,
+  type PresenceTouchOpts,
   type PresenceTxLike,
   type PresenceUpsertOpts,
 } from './index.js';

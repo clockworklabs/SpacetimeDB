@@ -66,16 +66,15 @@ import Presence_PresenceOnlineRow from "./presence/presence_online_table";
 import ApiKeys_AddApiKeysAdminReducer from "./apiKeys/add_api_keys_admin_reducer";
 import ApiKeys_RemoveApiKeysAdminReducer from "./apiKeys/remove_api_keys_admin_reducer";
 import ApiKeys_RevokeApiKeyReducer from "./apiKeys/revoke_api_key_reducer";
-import ApiKeys_RevokeApiKeyForSubjectReducer from "./apiKeys/revoke_api_key_for_subject_reducer";
 import ApiKeys_SetApiKeysConfigReducer from "./apiKeys/set_api_keys_config_reducer";
 import Presence_AddPresenceAdminReducer from "./presence/add_presence_admin_reducer";
 import Presence_ClearPresenceReducer from "./presence/clear_presence_reducer";
 import Presence_RemovePresenceAdminReducer from "./presence/remove_presence_admin_reducer";
-import Presence_UpdateConfigReducer from "./presence/update_config_reducer";
+import Presence_SetPresenceConfigReducer from "./presence/set_presence_config_reducer";
 
 // Import namespace procedure arg schemas
 import * as ApiKeys_CreateApiKeyProcedure from "./apiKeys/create_api_key_procedure";
-import * as ApiKeys_CreateApiKeyForSubjectProcedure from "./apiKeys/create_api_key_for_subject_procedure";
+import * as ApiKeys_CreateApiKeyForOwnerProcedure from "./apiKeys/create_api_key_for_owner_procedure";
 import * as ApiKeys_RotateApiKeyProcedure from "./apiKeys/rotate_api_key_procedure";
 import * as Presence_HeartbeatProcedure from "./presence/heartbeat_procedure";
 import * as Presence_RunSweepProcedure from "./presence/run_sweep_procedure";
@@ -90,12 +89,12 @@ const tablesSchema = __schema({
       { accessor: 'gridId', name: 'world_grid_id_idx_btree', algorithm: 'btree', columns: [
         'gridId',
       ] },
-      { accessor: 'ownerSubject', name: 'world_owner_subject_idx_btree', algorithm: 'btree', columns: [
-        'ownerSubject',
+      { accessor: 'owner', name: 'world_owner_idx_btree', algorithm: 'btree', columns: [
+        'owner',
       ] },
     ],
     constraints: [
-      { name: 'world_owner_subject_key', constraint: 'unique', columns: ['ownerSubject'] },
+      { name: 'world_owner_key', constraint: 'unique', columns: ['owner'] },
     ],
   }, WorldRow),
   worldEvent: __table({
@@ -113,8 +112,8 @@ const tablesSchema = __schema({
       { accessor: 'eventId', name: 'world_event_event_id_idx_btree', algorithm: 'btree', columns: [
         'eventId',
       ] },
-      { accessor: 'ownerSubject', name: 'world_event_owner_subject_idx_btree', algorithm: 'btree', columns: [
-        'ownerSubject',
+      { accessor: 'owner', name: 'world_event_owner_idx_btree', algorithm: 'btree', columns: [
+        'owner',
       ] },
     ],
     constraints: [
@@ -199,12 +198,11 @@ const reducersSchema = __reducers(
   __reducerSchema("api_keys.add_api_keys_admin", ApiKeys_AddApiKeysAdminReducer, "apiKeys.addApiKeysAdmin"),
   __reducerSchema("api_keys.remove_api_keys_admin", ApiKeys_RemoveApiKeysAdminReducer, "apiKeys.removeApiKeysAdmin"),
   __reducerSchema("api_keys.revoke_api_key", ApiKeys_RevokeApiKeyReducer, "apiKeys.revokeApiKey"),
-  __reducerSchema("api_keys.revoke_api_key_for_subject", ApiKeys_RevokeApiKeyForSubjectReducer, "apiKeys.revokeApiKeyForSubject"),
   __reducerSchema("api_keys.set_api_keys_config", ApiKeys_SetApiKeysConfigReducer, "apiKeys.setApiKeysConfig"),
   __reducerSchema("presence.add_presence_admin", Presence_AddPresenceAdminReducer, "presence.addPresenceAdmin"),
   __reducerSchema("presence.clear_presence", Presence_ClearPresenceReducer, "presence.clearPresence"),
   __reducerSchema("presence.remove_presence_admin", Presence_RemovePresenceAdminReducer, "presence.removePresenceAdmin"),
-  __reducerSchema("presence.update_config", Presence_UpdateConfigReducer, "presence.updateConfig"),
+  __reducerSchema("presence.set_presence_config", Presence_SetPresenceConfigReducer, "presence.setPresenceConfig"),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -212,7 +210,7 @@ const proceduresSchema = __procedures(
   __procedureSchema("ensure_world", EnsureWorldProcedure.params, EnsureWorldProcedure.returnType),
   __procedureSchema("join_colony", JoinColonyProcedure.params, JoinColonyProcedure.returnType),
   __procedureSchema("api_keys.create_api_key", ApiKeys_CreateApiKeyProcedure.params, ApiKeys_CreateApiKeyProcedure.returnType, "apiKeys.createApiKey"),
-  __procedureSchema("api_keys.create_api_key_for_subject", ApiKeys_CreateApiKeyForSubjectProcedure.params, ApiKeys_CreateApiKeyForSubjectProcedure.returnType, "apiKeys.createApiKeyForSubject"),
+  __procedureSchema("api_keys.create_api_key_for_owner", ApiKeys_CreateApiKeyForOwnerProcedure.params, ApiKeys_CreateApiKeyForOwnerProcedure.returnType, "apiKeys.createApiKeyForOwner"),
   __procedureSchema("api_keys.rotate_api_key", ApiKeys_RotateApiKeyProcedure.params, ApiKeys_RotateApiKeyProcedure.returnType, "apiKeys.rotateApiKey"),
   __procedureSchema("presence.heartbeat", Presence_HeartbeatProcedure.params, Presence_HeartbeatProcedure.returnType, "presence.heartbeat"),
   __procedureSchema("presence.run_sweep", Presence_RunSweepProcedure.params, Presence_RunSweepProcedure.returnType, "presence.runSweep"),
@@ -267,14 +265,13 @@ export const reducers = {
     addApiKeysAdmin: __reducerAccessors["apiKeys.addApiKeysAdmin"],
     removeApiKeysAdmin: __reducerAccessors["apiKeys.removeApiKeysAdmin"],
     revokeApiKey: __reducerAccessors["apiKeys.revokeApiKey"],
-    revokeApiKeyForSubject: __reducerAccessors["apiKeys.revokeApiKeyForSubject"],
     setApiKeysConfig: __reducerAccessors["apiKeys.setApiKeysConfig"],
   },
   presence: {
     addPresenceAdmin: __reducerAccessors["presence.addPresenceAdmin"],
     clearPresence: __reducerAccessors["presence.clearPresence"],
     removePresenceAdmin: __reducerAccessors["presence.removePresenceAdmin"],
-    updateConfig: __reducerAccessors["presence.updateConfig"],
+    setPresenceConfig: __reducerAccessors["presence.setPresenceConfig"],
   },
 } as const;
 
@@ -285,7 +282,7 @@ export const procedures = {
   joinColony: __procedureAccessors.joinColony,
   apiKeys: {
     createApiKey: __procedureAccessors["apiKeys.createApiKey"],
-    createApiKeyForSubject: __procedureAccessors["apiKeys.createApiKeyForSubject"],
+    createApiKeyForOwner: __procedureAccessors["apiKeys.createApiKeyForOwner"],
     rotateApiKey: __procedureAccessors["apiKeys.rotateApiKey"],
   },
   presence: {
