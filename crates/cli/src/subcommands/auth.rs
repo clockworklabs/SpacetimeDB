@@ -1,8 +1,9 @@
 use crate::login::DEFAULT_AUTH_HOST;
 use crate::Config;
 use clap::{Arg, ArgMatches, Command, ValueEnum};
+use dialoguer::Confirm;
 use is_terminal::IsTerminal;
-use reqwest::Client;
+use reqwest::{Client, StatusCode};
 use std::io::Read;
 
 #[derive(Clone, Debug, ValueEnum)]
@@ -80,8 +81,8 @@ fn api_url() -> String {
     std::env::var(SPACETIMEAUTH_API_ENV).unwrap_or_else(|_| format!("{DEFAULT_AUTH_HOST}/api/spacetimeauth/cli"))
 }
 
-/// Sends `body` to the SpacetimeAuth management API and prints the response.
-async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
+/// Sends `body` to the SpacetimeAuth management API.
+async fn send(config: &Config, body: &serde_json::Value) -> anyhow::Result<(StatusCode, String)> {
     let token = config
         .web_session_token()
         .ok_or_else(|| anyhow::anyhow!("You are not logged in. Run `spacetime login` first."))?;
@@ -91,17 +92,22 @@ async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
         .build()?
         .post(api_url())
         .bearer_auth(token)
-        .json(&body)
+        .json(body)
         .send()
         .await?;
 
     let status = response.status();
-    let text = response.text().await?;
-    if !status.is_success() {
-        anyhow::bail!("{status}: {text}");
-    }
+    Ok((status, response.text().await?))
+}
 
-    match serde_json::from_str::<serde_json::Value>(&text) {
+fn ensure_success(status: StatusCode, text: &str) -> anyhow::Result<()> {
+    anyhow::ensure!(status.is_success(), "{status}: {text}");
+    Ok(())
+}
+
+fn print_response(status: StatusCode, text: &str) -> anyhow::Result<()> {
+    ensure_success(status, text)?;
+    match serde_json::from_str::<serde_json::Value>(text) {
         Ok(json) => println!("{}", serde_json::to_string_pretty(&json)?),
         Err(_) => println!("{text}"),
     }
@@ -109,11 +115,41 @@ async fn send(config: &Config, body: serde_json::Value) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Whether the API refused a request because SpacetimeAuth is not enabled for the database.
+fn is_not_enabled(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|json| json["code"] == "not_enabled")
+}
+
+/// Whether a command can succeed on a database whose SpacetimeAuth was just enabled.
+/// The others change or delete something that would not exist yet.
+fn offers_to_enable(cmd: &str, subcmd: &str) -> bool {
+    matches!(
+        (cmd, subcmd),
+        ("config" | "idp", "set") | ("client", "create" | "get" | "set")
+    )
+}
+
+fn enable_body(database: &str) -> serde_json::Value {
+    serde_json::json!({
+        "action": "enable",
+        "database": database,
+    })
+}
+
 /// The API never echoes a client secret back, so point at the command that does.
 fn secret_hint(database: &str, name: &str) -> String {
     format!(
         "The client secret is not shown. To retrieve it, run:\n  \
          spacetime auth client get {database} --name {name:?} --include-secret"
+    )
+}
+
+fn enable_hint(database: &str) -> String {
+    format!(
+        "To get the client ID for your app, run:\n  \
+         spacetime auth client get {database}\n\
+         To set the URIs it may redirect to after login, run:\n  \
+         spacetime auth client set {database} redirect_uris <uris>"
     )
 }
 
@@ -160,6 +196,13 @@ pub fn cli() -> Command {
 
 fn get_subcommands() -> Vec<Command> {
     vec![
+        Command::new("enable")
+            .about("Enable SpacetimeAuth for a database published on Maincloud")
+            .long_about(
+                "Enable SpacetimeAuth for a database published on Maincloud, and create a default OAuth client. \
+                 If SpacetimeAuth is already enabled, this changes nothing",
+            )
+            .arg(database_arg()),
         Command::new("config")
             .about("Manage SpacetimeAuth configuration for a database")
             .subcommand_required(true)
@@ -264,11 +307,16 @@ fn get_subcommands() -> Vec<Command> {
 
 pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error> {
     let (cmd, args) = args.subcommand().expect("Subcommand required");
-    let (subcmd, args) = args.subcommand().expect("Subcommand required");
+    // `enable` has no subcommand.
+    let (subcmd, args) = args.subcommand().unwrap_or(("", args));
     let database = args.get_one::<String>("database").unwrap();
     let mut hint = None;
 
     let body = match (cmd, subcmd) {
+        ("enable", _) => {
+            hint = Some(enable_hint(database));
+            enable_body(database)
+        }
         ("config", "set") => {
             let key = args.get_one::<AuthConfigSetting>("key").unwrap();
             let value = args.get_one::<String>("value").unwrap();
@@ -346,7 +394,21 @@ pub async fn exec(config: Config, args: &ArgMatches) -> Result<(), anyhow::Error
         (cmd, subcmd) => anyhow::bail!("Invalid subcommand: {cmd} {subcmd}"),
     };
 
-    send(&config, body).await?;
+    let (mut status, mut text) = send(&config, &body).await?;
+    if is_not_enabled(&text)
+        && offers_to_enable(cmd, subcmd)
+        && std::io::stdin().is_terminal()
+        && Confirm::new()
+            .with_prompt(format!("SpacetimeAuth is not enabled for {database}. Enable it now?"))
+            .default(true)
+            .interact()?
+    {
+        let (enable_status, enable_text) = send(&config, &enable_body(database)).await?;
+        ensure_success(enable_status, &enable_text)?;
+        eprintln!("Enabled SpacetimeAuth for {database}.");
+        (status, text) = send(&config, &body).await?;
+    }
+    print_response(status, &text)?;
     // On stderr, so stdout stays the JSON response.
     if let Some(hint) = hint {
         eprintln!("\n{hint}");
@@ -459,6 +521,26 @@ mod tests {
     fn secret_hint_quotes_the_client_name() {
         assert!(secret_hint("my-db", "Default Client")
             .ends_with("spacetime auth client get my-db --name \"Default Client\" --include-secret"));
+    }
+
+    #[test]
+    fn recognizes_the_not_enabled_error() {
+        assert!(is_not_enabled(
+            r#"{"success":false,"error":"...","code":"not_enabled"}"#
+        ));
+        for text in [r#"{"success":false,"error":"Client not found"}"#, "Bad Gateway", ""] {
+            assert!(!is_not_enabled(text));
+        }
+    }
+
+    #[test]
+    fn enable_takes_only_a_database() {
+        let matches = cli().try_get_matches_from(["auth", "enable", "my-db"]).unwrap();
+        let (cmd, enable) = matches.subcommand().unwrap();
+        assert_eq!(cmd, "enable");
+        assert!(enable.subcommand().is_none());
+        assert_eq!(enable.get_one::<String>("database").unwrap(), "my-db");
+        assert!(cli().try_get_matches_from(["auth", "enable"]).is_err());
     }
 
     #[test]

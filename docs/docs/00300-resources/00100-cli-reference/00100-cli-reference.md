@@ -46,6 +46,7 @@ This document contains the help content for the `spacetime` command-line program
 * [`spacetime lock`↴](#spacetime-lock)
 * [`spacetime unlock`↴](#spacetime-unlock)
 * [`spacetime auth`↴](#spacetime-auth)
+  * [`spacetime auth enable`↴](#spacetime-auth-enable)
   * [`spacetime auth config`↴](#spacetime-auth-config)
     * [`spacetime auth config set`↴](#spacetime-auth-config-set)
     * [`spacetime auth config reset`↴](#spacetime-auth-config-reset)
@@ -872,9 +873,22 @@ Manage SpacetimeAuth for a database
 
 ###### **Subcommands:**
 
+* `enable` — Enable SpacetimeAuth for a database published on Maincloud
 * `config` — Manage SpacetimeAuth configuration for a database
 * `idp` — Manage identity providers for a database
 * `client` — Manage OAuth clients for a database
+
+
+
+### `spacetime auth enable`
+
+Enable SpacetimeAuth for a database published on Maincloud, and create a default OAuth client. If SpacetimeAuth is already enabled, this changes nothing
+
+**Usage:** `spacetime auth enable <database>`
+
+###### **Arguments:**
+
+* `<DATABASE>` — The name of the database (not its identity)
 
 
 
