@@ -204,7 +204,7 @@ The `ingest_resend_webhook` reducer and the `makeResendWebhookHandler()` route v
 `userId` / `orgId` are extracted from Resend `tags` and indexed for per-user / per-org listing.
 
 - `send_email` takes `tagsJson` as a JSON string in the array form Resend's send API expects: `[{"name":"userId","value":"u_123"}]`.
-- Resend webhook payloads carry tags in object form: `{"userId": "u_123", "orgId": "o_456"}`.
+- Resend webhook payloads carry tags in object form. `resend_email.tagsJson` stores them in the array form.
 
 ## Integration testing
 

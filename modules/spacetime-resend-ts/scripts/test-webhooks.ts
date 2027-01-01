@@ -37,6 +37,7 @@ const webhookEvents = new Map<string, EventRow>();
 type EmailRow = {
   resendId: string;
   toAddressesJson: string;
+  tagsJson?: string;
   status: { tag: string };
   failureReason?: string;
 };
@@ -147,7 +148,13 @@ function emailEvent(type: string, to: string[], extra = {}) {
   ingest(`evt_${type}`, sign(`evt_${type}`, body), body);
   assert.equal(webhookEvents.get(`evt_${type}`)?.status.tag, 'Processed');
 }
-emailEvent('email.sent', ['a@example.com', 'b@example.com']);
+emailEvent('email.sent', ['a@example.com', 'b@example.com'], {
+  tags: { userId: 'u_1' },
+});
+assert.equal(
+  emails.get('email_1')?.tagsJson,
+  JSON.stringify([{ name: 'userId', value: 'u_1' }])
+);
 emailEvent('email.suppressed', ['b@example.com'], {
   suppressed: { message: 'On the suppression list', type: 'OnAccount' },
 });

@@ -35,11 +35,9 @@ type ResendTags = EmailEvent['data']['tags'];
 
 function tagsToJson(tags: ResendTags): string | undefined {
   if (!tags) return undefined;
-  try {
-    return JSON.stringify(tags);
-  } catch {
-    return undefined;
-  }
+  return JSON.stringify(
+    Object.entries(tags).map(([name, value]) => ({ name, value }))
+  );
 }
 
 function extractTagFields(tags: ResendTags): {
