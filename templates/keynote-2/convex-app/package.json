@@ -9,5 +9,10 @@
     "@convex-dev/sharded-counter": "^0.2.0",
     "convex": "^1.52.0",
     "convex-helpers": "^0.1.140"
+  },
+  "pnpm": {
+    "overrides": {
+      "ws@8": "^8.23.4"
+    }
   }
 }
