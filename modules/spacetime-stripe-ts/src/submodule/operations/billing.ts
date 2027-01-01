@@ -471,6 +471,24 @@ function patchSubscriptionFromStripe(
   const parsed = safeJsonParse(response.body);
   if (!isRecord(parsed))
     throwSenderError(errors.subscriptionUpdateInvalidResponse);
+  // A repeated key returns Stripe's saved response, which may be out of date.
+  return args.idempotencyKey
+    ? readSubscription(ctx, args.stripeSubscriptionId)
+    : parsed;
+}
+
+function readSubscription(
+  ctx: ProcedureModuleCtx,
+  stripeSubscriptionId: string
+): JsonRecord {
+  const response = stripeRequest(ctx, {
+    method: 'GET',
+    path: `/v1/subscriptions/${encodeURIComponent(stripeSubscriptionId)}`,
+  });
+  const parsed = safeJsonParse(response.body);
+  if (response.status < 200 || response.status >= 300 || !isRecord(parsed)) {
+    throwSenderError(errors.subscriptionLookupInvalidResponse);
+  }
   return parsed;
 }
 
@@ -668,15 +686,10 @@ function updateSubscriptionQuantityInStripe(
     );
   }
 
-  const refreshed = stripeRequest(ctx, {
-    method: 'GET',
-    path: `/v1/subscriptions/${encodeURIComponent(args.stripeSubscriptionId)}`,
-  });
-  const parsed = safeJsonParse(refreshed.body);
-  if (refreshed.status < 200 || refreshed.status >= 300 || !isRecord(parsed)) {
-    throwSenderError(errors.subscriptionLookupInvalidResponse);
-  }
-  syncSubscriptionObjectFromStripe(ctx, parsed);
+  syncSubscriptionObjectFromStripe(
+    ctx,
+    readSubscription(ctx, args.stripeSubscriptionId)
+  );
   return {};
 }
 

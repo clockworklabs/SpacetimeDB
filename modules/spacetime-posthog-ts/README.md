@@ -115,7 +115,7 @@ The submodule stores operational state in private tables and exposes admin-gated
 
 **Delivery**
 
-- `install(ctx)` seeds the caller as an administrator and starts
+- `install(ctx)` makes the first caller an administrator and starts
   `scheduled_flush`, which runs every 5 seconds. Each run deletes up to 1,000
   delivered, failed, rejected, and delivery log rows older than 30 days, then,
   once PostHog is configured, sends up to 10 batches of 100 queued events.

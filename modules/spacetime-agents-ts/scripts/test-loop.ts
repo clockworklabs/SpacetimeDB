@@ -3,6 +3,7 @@
 import {
   runAgentLoop,
   buildLlmMessages,
+  type LoopAttachment,
   type LoopTx,
   type LoopMessage,
   type LoopConfig,
@@ -38,6 +39,8 @@ function makeFakeStore(): {
   withTxCalls: number;
   bumpedThreads: bigint[];
   cancelledThreads: Set<bigint>;
+  attachments: Map<bigint, LoopAttachment[]>;
+  usage: Array<{ promptTokens: number; completionTokens: number }>;
   setTool(name: string, handler: (input: string) => InvokeResult): void;
   cancel(threadId: bigint): void;
 } {
@@ -46,6 +49,8 @@ function makeFakeStore(): {
   const toolHandlers = new Map<string, (input: string) => InvokeResult>();
   const bumpedThreads: bigint[] = [];
   const cancelledThreads = new Set<bigint>();
+  const attachments = new Map<bigint, LoopAttachment[]>();
+  const usage: Array<{ promptTokens: number; completionTokens: number }> = [];
   let nextId = 1n;
 
   const tx: LoopTx = {
@@ -56,7 +61,11 @@ function makeFakeStore(): {
         .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     },
     appendMessage(row) {
-      messages.push({ id: nextId++, attachments: [], ...row });
+      messages.push({ id: nextId++, ...row });
+    },
+    attachments: messageId => attachments.get(messageId) ?? [],
+    recordUsage(tokens) {
+      usage.push(tokens);
     },
     bumpThread(threadId) {
       bumpedThreads.push(threadId);
@@ -79,6 +88,8 @@ function makeFakeStore(): {
     toolHandlers,
     bumpedThreads,
     cancelledThreads,
+    attachments,
+    usage,
     withTxCalls: 0,
     setTool(name, handler) {
       toolHandlers.set(name, handler);
@@ -693,8 +704,8 @@ process.stdout.write('agent loop tests\n');
     isError: false,
     promptTokens: undefined,
     completionTokens: undefined,
-    attachments: [{ mimeType: 'image/png', data: 'AAAA' }],
   });
+  store.attachments.set(1n, [{ mimeType: 'image/png', data: 'AAAA' }]);
   const { http, requests } = makeFakeHttp([
     llmReply({ content: 'ack', finish: 'stop' }),
   ]);
@@ -887,6 +898,88 @@ process.stdout.write('agent loop tests\n');
   assert(
     out.every(m => m.role !== 'tool'),
     `history-window: only user/assistant survive`
+  );
+}
+
+// 13a. The window keeps the user's question and leaves out error codes
+{
+  const store = makeFakeStore();
+  const add = (role: string, content: string, isError = false) =>
+    store.tx.appendMessage({
+      threadId: 1n,
+      role,
+      content,
+      toolCallsJson: undefined,
+      toolCallId: undefined,
+      isError,
+      promptTokens: undefined,
+      completionTokens: undefined,
+    });
+  add('user', 'old');
+  add('assistant', 'agents.provider_error:http_500', true);
+  add('user', 'question');
+  add('assistant', 'step 1');
+  add('assistant', 'step 2');
+  const contents = (max: number) =>
+    buildLlmMessages(store.tx, 1n, max).map(m => m.content);
+  assert(
+    eq(contents(1), ['question', 'step 1', 'step 2']),
+    `history-window: starts no later than the last user message`
+  );
+  assert(
+    eq(contents(0), ['old', 'question', 'step 1', 'step 2']),
+    `history-window: error rows are not sent to the model`
+  );
+}
+
+// 13b. Tool calls continue the loop whatever the finish reason
+{
+  const store = makeFakeStore();
+  store.setTool('echo', () => ({ result: 'r', isError: false }));
+  const { http, requests } = makeFakeHttp([
+    llmReply({
+      toolCalls: [{ id: 'a', name: 'echo', args: {} }],
+      finish: 'stop',
+    }),
+    llmReply({ content: 'done' }),
+  ]);
+  runAgentLoop({
+    http,
+    withTx: withTxAdapter(store.tx),
+    llmToolDefs: [],
+    cfg: baseCfg,
+    threadId: 1n,
+  });
+  assert(
+    requests.length === 2 && store.messages.at(-1)?.content === 'done',
+    `finish-reason: the model answers after its tools run`
+  );
+}
+
+// 13c. Usage is recorded when a tool throws and the turn rolls back
+{
+  const store = makeFakeStore();
+  store.setTool('boom', () => {
+    throw new Error('tool failed');
+  });
+  const { http } = makeFakeHttp([
+    llmReply({ toolCalls: [{ id: 'a', name: 'boom', args: {} }] }),
+  ]);
+  let thrown = '';
+  try {
+    runAgentLoop({
+      http,
+      withTx: withTxAdapter(store.tx),
+      llmToolDefs: [],
+      cfg: baseCfg,
+      threadId: 1n,
+    });
+  } catch (err) {
+    thrown = (err as Error).message;
+  }
+  assert(
+    thrown === 'tool failed' && store.usage[0]?.promptTokens === 10,
+    `tool-throws: usage recorded and the error rethrown`
   );
 }
 
@@ -1421,7 +1514,6 @@ function mkMsg(
     isError: false,
     promptTokens: undefined,
     completionTokens: undefined,
-    attachments: [],
     ...extras,
   };
 }
@@ -1432,6 +1524,10 @@ function mkMsg(
   assert(
     pickSummarizationCandidates(messages, 5, null) === null,
     `pickCandidates: history within window -> null`
+  );
+  assert(
+    pickSummarizationCandidates(messages, 0, null) === null,
+    `pickCandidates: unlimited history -> null`
   );
 }
 

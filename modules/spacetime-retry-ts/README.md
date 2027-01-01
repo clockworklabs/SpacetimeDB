@@ -74,8 +74,8 @@ view returns these attempts newest first.
 - `retryReducer(schema, handlers)` registers the scheduled reducer that runs
   attempts. Export its result. Each handler returns `retryOk()` or
   `retryFailed(error)`.
-- `install(ctx)` seeds the publishing identity as the initial admin. Call it
-  from the host's `init` reducer.
+- `install(ctx)` makes the publishing identity the first admin. Call it from
+  the host's `init` reducer.
 - `submit(ctx, task)` validates a task and schedules its first attempt without
   an authorization check. Call it from host reducers that authorize the caller.
 - `reducers.submitRetryTask`, `reducers.addRetryAdminIdentity`, and

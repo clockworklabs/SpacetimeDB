@@ -34,11 +34,29 @@ function sign(eventId: string, body = payloadJson): string {
 // The mock context implements only the tables these paths read and write.
 type EventRow = { eventId: string; status: { tag: string } };
 const webhookEvents = new Map<string, EventRow>();
+type EmailRow = {
+  resendId: string;
+  toAddressesJson: string;
+  status: { tag: string };
+  failureReason?: string;
+};
+const emails = new Map<string, EmailRow>();
 const tx = {
   timestamp: new Timestamp(BigInt(nowSeconds) * 1_000_000n),
   db: {
     resendConfig: {
       singleton: { find: () => ({ webhookSigningSecret: secret }) },
+    },
+    resendEmail: {
+      resendId: {
+        find: (id: string) => emails.get(id),
+        update: (row: EmailRow) => emails.set(row.resendId, row),
+      },
+      insert: (row: EmailRow) => emails.set(row.resendId, row),
+    },
+    resendDeliveryEvent: {
+      eventId: { find: () => undefined },
+      insert: () => undefined,
     },
     resendWebhookEvent: {
       eventId: {
@@ -111,5 +129,34 @@ ingest(
   invalidPayloadJson
 );
 assert.equal(webhookEvents.get('evt_invalid_reducer')?.status.tag, 'Failed');
+
+// An event about one recipient keeps the full recipient list.
+function emailEvent(type: string, to: string[], extra = {}) {
+  const body = JSON.stringify({
+    type,
+    created_at: '2027-01-15T08:00:00Z',
+    data: {
+      email_id: 'email_1',
+      created_at: '2027-01-15T08:00:00Z',
+      from: 'store@example.com',
+      to,
+      subject: 'Order',
+      ...extra,
+    },
+  });
+  ingest(`evt_${type}`, sign(`evt_${type}`, body), body);
+  assert.equal(webhookEvents.get(`evt_${type}`)?.status.tag, 'Processed');
+}
+emailEvent('email.sent', ['a@example.com', 'b@example.com']);
+emailEvent('email.suppressed', ['b@example.com'], {
+  suppressed: { message: 'On the suppression list', type: 'OnAccount' },
+});
+const suppressed = emails.get('email_1');
+assert.equal(suppressed?.status.tag, 'Failed');
+assert.equal(suppressed?.failureReason, 'On the suppression list');
+assert.equal(
+  suppressed?.toAddressesJson,
+  JSON.stringify(['a@example.com', 'b@example.com'])
+);
 
 process.stdout.write('resend webhook tests passed\n');

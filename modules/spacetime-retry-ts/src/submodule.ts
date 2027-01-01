@@ -120,6 +120,7 @@ export interface RetryCtx {
       readonly name: {
         filter(name: string): IteratorObject<RetryTaskRow, undefined>;
       };
+      readonly scheduledId: { delete(scheduledId: bigint): boolean };
       insert(row: RetryTaskRow): RetryTaskRow;
     };
     readonly retryHistory: {
@@ -267,6 +268,9 @@ export function client<const Tasks extends RetryTasks>({
       error: result.ok ? undefined : result.error.slice(0, MAX_ERROR_LENGTH),
       ranAt: ctx.timestamp,
     });
+    // The host deletes this row in a later transaction. Without this, a crash in
+    // between would run the attempt again and schedule a second next attempt.
+    ctx.db.retryTask.scheduledId.delete(arg.scheduledId);
     if (result.ok || isLast) return;
 
     const delay =
@@ -304,7 +308,7 @@ export function client<const Tasks extends RetryTasks>({
     retryReducer,
     /** Call from the host's init reducer to seed the publishing identity as admin. */
     install(ctx: RetryCtx): void {
-      addAdmin(ctx, ctx.sender);
+      if (ctx.db.retryAdminIdentity.count() === 0n) addAdmin(ctx, ctx.sender);
     },
     /** Validate and schedule a task's first attempt. The caller authorizes. */
     submit(

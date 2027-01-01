@@ -261,10 +261,11 @@ export function updateProfile(
     value === undefined ? current : value.trim() || undefined;
   const name = next(args.name, user.name);
   const image = next(args.image, user.image);
-  if (name !== undefined && name.length > MAX_NAME_LEN) {
+  // Sign-up and OAuth can store longer names, so check only new values.
+  if (args.name !== undefined && name && name.length > MAX_NAME_LEN) {
     throw new SenderError(`${errors.nameTooLong}:max=${MAX_NAME_LEN}`);
   }
-  if (image !== undefined && image.length > MAX_IMAGE_LEN) {
+  if (args.image !== undefined && image && image.length > MAX_IMAGE_LEN) {
     throw new SenderError(`${errors.imageTooLong}:max=${MAX_IMAGE_LEN}`);
   }
 

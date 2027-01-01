@@ -43,7 +43,9 @@ export function featureFlagValue(
       !flag ||
       typeof flag !== 'object' ||
       !('enabled' in flag) ||
-      typeof flag.enabled !== 'boolean'
+      typeof flag.enabled !== 'boolean' ||
+      // PostHog could not evaluate the flag and sends `enabled: false`.
+      ('failed' in flag && flag.failed === true)
     )
       return undefined;
     return 'variant' in flag && typeof flag.variant === 'string'

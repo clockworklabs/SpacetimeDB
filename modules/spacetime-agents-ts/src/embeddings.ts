@@ -1,3 +1,4 @@
+import { PROVIDER_TIMEOUT } from './http.js';
 import type { HttpLike } from './openrouter.js';
 
 export interface EmbeddingProvider {
@@ -74,6 +75,7 @@ function postOpenAiEmbeddings(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ model, input: texts }),
+      timeout: PROVIDER_TIMEOUT,
     });
   } catch (err) {
     return {

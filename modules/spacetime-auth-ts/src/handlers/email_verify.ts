@@ -9,7 +9,11 @@ import {
   redirectResponse,
   requireConfig,
 } from './http.js';
-import { AUTH_RATE_LIMITS, enforceIpRateLimit } from '../rate_limit.js';
+import {
+  AUTH_RATE_LIMITS,
+  enforceIpRateLimit,
+  enforceRateLimits,
+} from '../rate_limit.js';
 import { requestSession } from '../sessions.js';
 import { findVerification, newVerification } from './password_reset.js';
 
@@ -31,20 +35,26 @@ export function emailVerifyRequest(
   );
   if (limited) return limited;
 
-  const mail = ctx.withTx(tx => {
-    const cfg = requireConfig(tx);
-    const session = requestSession(tx, cfg, req);
+  const email = ctx.withTx(tx => {
+    const session = requestSession(tx, requireConfig(tx), req);
     const user = session && tx.db.authUser.userId.find(session.userId);
     if (!user) throw new HttpError('unauthenticated', 401);
-    if (user.emailVerified) return undefined;
-    return buildVerifyEmail({
-      to: user.email,
-      baseUrl: cfg.baseUrl,
-      token: newVerification(tx, user.email, PURPOSE, TOKEN_TTL_SECONDS),
-      appName: options.appName,
-    });
+    return user.emailVerified ? undefined : user.email;
   });
-  if (!mail) return jsonResponse({ ok: true, alreadyVerified: true });
+  if (!email) return jsonResponse({ ok: true, alreadyVerified: true });
+  const emailLimited = enforceRateLimits(ctx, [
+    { policy: AUTH_RATE_LIMITS.emailVerifyRequest, actor: `email:${email}` },
+  ]);
+  if (emailLimited) return emailLimited;
+
+  const mail = ctx.withTx(tx =>
+    buildVerifyEmail({
+      to: email,
+      baseUrl: requireConfig(tx).baseUrl,
+      token: newVerification(tx, email, PURPOSE, TOKEN_TTL_SECONDS),
+      appName: options.appName,
+    })
+  );
   sendMail(ctx, mail);
   return jsonResponse({ ok: true });
 }

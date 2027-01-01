@@ -6,6 +6,7 @@ import type {
   Provider,
   ChatResponse,
 } from './openrouter.js';
+import { ProviderResponseError } from './http.js';
 
 type JsonObject = Record<string, unknown>;
 
@@ -41,7 +42,10 @@ function toOpenAiMessage(m: ChatMessage): unknown {
   return out;
 }
 
-function buildOpenAiBody(req: ChatRequest): unknown {
+function buildOpenAiBody(
+  req: ChatRequest,
+  maxTokensField: 'max_tokens' | 'max_completion_tokens'
+): unknown {
   const messages = req.messages.map(toOpenAiMessage);
   const body: Record<string, unknown> = {
     model: req.model,
@@ -53,10 +57,18 @@ function buildOpenAiBody(req: ChatRequest): unknown {
     body.tools = req.tools;
     body.tool_choice = 'auto';
   }
-  if (req.maxTokens !== undefined) body.max_tokens = req.maxTokens;
+  if (req.maxTokens !== undefined) body[maxTokensField] = req.maxTokens;
   if (req.responseFormat !== undefined)
     body.response_format = req.responseFormat;
   return body;
+}
+
+// OpenRouter can report an error in a 200 response, at the top or on a choice.
+function throwIfError(container: JsonObject | undefined): void {
+  const error = asObject(container?.error);
+  if (!error) return;
+  const code = Number(error.code);
+  throw new ProviderResponseError(Number.isInteger(code) ? code : 502);
 }
 
 function parseOpenAiResponse(
@@ -65,8 +77,10 @@ function parseOpenAiResponse(
 ): ChatResponse {
   const parsed: unknown = JSON.parse(text);
   const root = asObject(parsed);
+  throwIfError(root);
   const choices = root?.choices;
   const choice = Array.isArray(choices) ? asObject(choices[0]) : undefined;
+  throwIfError(choice);
   if (!choice) throw new Error('no choices in response');
   const message = asObject(choice.message) ?? {};
   const toolCalls: ToolCall[] = Array.isArray(message.tool_calls)
@@ -107,7 +121,7 @@ export const openRouterProvider: Provider = {
         Authorization: `Bearer ${req.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(buildOpenAiBody(req)),
+      body: JSON.stringify(buildOpenAiBody(req, 'max_tokens')),
     };
   },
   parseResponse: parseOpenAiResponse,
@@ -122,7 +136,8 @@ export const openAiProvider: Provider = {
         Authorization: `Bearer ${req.apiKey}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(buildOpenAiBody(req)),
+      // OpenAI reasoning models reject `max_tokens`.
+      body: JSON.stringify(buildOpenAiBody(req, 'max_completion_tokens')),
     };
   },
   parseResponse: parseOpenAiResponse,
@@ -173,7 +188,7 @@ export const anthropicProvider: Provider = {
         const content: unknown[] = [];
         const textBlocks = toAnthropicBlocks(m.content);
         for (const b of textBlocks) {
-          if (b.type === 'text' && !b.text) continue;
+          if (b.type === 'text' && !b.text.trim()) continue;
           content.push(b);
         }
         for (const tc of m.tool_calls) {
@@ -192,6 +207,13 @@ export const anthropicProvider: Provider = {
         }
         messages.push({ role: 'assistant', content });
       } else if (m.role === 'system') {
+        continue;
+      } else if (
+        m.role === 'assistant' &&
+        typeof m.content === 'string' &&
+        !m.content.trim()
+      ) {
+        // Anthropic can return an empty reply but rejects one in the history.
         continue;
       } else {
         messages.push({

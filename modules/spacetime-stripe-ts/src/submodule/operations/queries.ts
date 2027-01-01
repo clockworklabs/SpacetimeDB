@@ -49,9 +49,8 @@ export const getCustomerByUserId: ProcedureExport<
   getCustomerByUserIdResult,
   (ctx, { userId }) =>
     withAdminTx(ctx, tx => {
-      for (const customer of tx.db.stripeCustomer.byUserId.filter(userId))
-        return customer;
-      return undefined;
+      const customers = [...tx.db.stripeCustomer.byUserId.filter(userId)];
+      return customers.find(customer => !customer.deleted) ?? customers[0];
     })
 );
 

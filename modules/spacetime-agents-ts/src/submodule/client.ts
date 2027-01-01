@@ -250,7 +250,11 @@ export function client<Tx extends { timestamp: Timestamp }>(
     );
     const candidates = [
       ...db(tx).messageEmbedding.threadId.filter(run.threadId),
-    ].filter(embedding => !inWindow.has(embedding.messageId));
+    ].filter(
+      embedding =>
+        embedding.model === queryEmbedding.model &&
+        !inWindow.has(embedding.messageId)
+    );
     const top = topKByScore(
       candidates,
       embedding => cosineSimilarity(queryEmbedding.vector, embedding.vector),
@@ -303,6 +307,8 @@ export function client<Tx extends { timestamp: Timestamp }>(
       maxTokens: job.s.maxTokens,
       retries: job.s.retries,
     });
+    if (result.ok)
+      ctx.withTx(tx => recordUsage(tx, run, result.response.usage));
     if (!result.ok || !result.response.text) {
       console.warn(
         `agents summarization failed: ${result.ok ? 'no text in response' : failure(result.error)}`
@@ -311,7 +317,6 @@ export function client<Tx extends { timestamp: Timestamp }>(
     }
     const summary = result.response.text;
     ctx.withTx(tx => {
-      recordUsage(tx, run, result.response.usage);
       const thread = db(tx).thread.id.find(run.threadId);
       if (!thread) return;
       db(tx).thread.id.update({
@@ -326,13 +331,10 @@ export function client<Tx extends { timestamp: Timestamp }>(
   function loopTx(tx: Tx, run: AgentRun): LoopTx {
     return {
       listMessages(threadId) {
-        return messagesAscending(db(tx), threadId).map(message => ({
-          ...toLoopMessage(message),
-          attachments:
-            message.role === 'user' && config.attachments
-              ? config.attachments(tx, message.id)
-              : [],
-        }));
+        return messagesAscending(db(tx), threadId).map(toLoopMessage);
+      },
+      attachments(messageId) {
+        return config.attachments?.(tx, messageId) ?? [];
       },
       appendMessage(row) {
         db(tx).message.insert({
@@ -345,6 +347,9 @@ export function client<Tx extends { timestamp: Timestamp }>(
           promptTokens: row.promptTokens ?? 0,
           completionTokens: row.completionTokens ?? 0,
         });
+      },
+      recordUsage(usage) {
+        recordUsage(tx, run, usage);
       },
       bumpThread(threadId) {
         const thread = db(tx).thread.id.find(threadId);
@@ -601,9 +606,12 @@ export function client<Tx extends { timestamp: Timestamp }>(
             content: `Title for a chat that starts with this message:\n\n<message>\n${job.firstMessage}\n</message>`,
           },
         ],
-        maxTokens: 30,
+        // Reasoning models count their thinking toward this limit.
+        maxTokens: 1024,
         retries: job.retries,
       });
+      if (result.ok)
+        ctx.withTx(tx => recordUsage(tx, job.run, result.response.usage));
       if (!result.ok || !result.response.text) {
         console.warn(
           `agents title generation failed: ${result.ok ? 'no text' : failure(result.error)}`
@@ -616,7 +624,6 @@ export function client<Tx extends { timestamp: Timestamp }>(
         .replace(/[.!?]+$/g, '')
         .slice(0, 80);
       ctx.withTx(tx => {
-        recordUsage(tx, job.run, result.response.usage);
         const thread = db(tx).thread.id.find(args.threadId);
         if (!thread || thread.title) return;
         db(tx).thread.id.update({ ...thread, title, updatedAt: tx.timestamp });
@@ -664,6 +671,5 @@ function toLoopMessage(row: MessageRow): LoopMessage {
     isError: row.isError,
     promptTokens: row.promptTokens,
     completionTokens: row.completionTokens,
-    attachments: [],
   };
 }

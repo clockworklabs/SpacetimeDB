@@ -4,7 +4,8 @@ import { hasControlCharacter } from './text-validation.js';
 const RESEND_API_BASE = 'https://api.resend.com';
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 const MAX_PATH_LENGTH = 2048;
-const MAX_JSON_BODY_LENGTH = 256 * 1024;
+// Room for the longest `html` and `text` after JSON escaping.
+const MAX_JSON_BODY_LENGTH = 4 * 1024 * 1024;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 256;
 
 export type ResendHttpRequest = {

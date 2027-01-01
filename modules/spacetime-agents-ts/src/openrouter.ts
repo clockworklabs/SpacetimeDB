@@ -1,7 +1,15 @@
+import type { TimeDuration } from 'spacetimedb';
+import { PROVIDER_TIMEOUT, ProviderResponseError } from './http.js';
+
 export interface HttpLike {
   fetch(
     url: string,
-    init: { method: string; headers: Record<string, string>; body?: string }
+    init: {
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+      timeout?: TimeDuration;
+    }
   ): {
     status: number;
     text(): string;
@@ -121,7 +129,12 @@ function callChatOnce(
 
   let res: { status: number; text(): string };
   try {
-    res = http.fetch(url, { method: 'POST', headers, body });
+    res = http.fetch(url, {
+      method: 'POST',
+      headers,
+      body,
+      timeout: PROVIDER_TIMEOUT,
+    });
   } catch (err) {
     return {
       ok: false,
@@ -143,6 +156,12 @@ function callChatOnce(
   try {
     return { ok: true, response: provider.parseResponse(text, req.model) };
   } catch (err) {
+    if (err instanceof ProviderResponseError) {
+      return {
+        ok: false,
+        error: { kind: 'http', status: err.status, body: text },
+      };
+    }
     return {
       ok: false,
       error: {

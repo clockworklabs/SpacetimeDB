@@ -158,18 +158,42 @@ async function loadServerConfig(): Promise<ServerConfig> {
   return (await res.json()) as ServerConfig;
 }
 
-async function connect(config: ServerConfig): Promise<DbConnection> {
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
+function connectOnce(
+  config: ServerConfig,
+  tokenKey: string,
+  token?: string
+): Promise<DbConnection> {
   return new Promise((resolve, reject) => {
     DbConnection.builder()
       .withUri(config.spacetimeUri)
       .withDatabaseName(config.databaseName)
-      .onConnect(c => resolve(c))
+      .withToken(token)
+      .onConnect((connection, _identity, nextToken) => {
+        localStorage.setItem(tokenKey, nextToken);
+        resolve(connection);
+      })
       .onDisconnect((_ctx, err) => {
         showError(`Disconnected: ${err?.message ?? 'connection lost'}`);
       })
       .onConnectError((_ctx: ErrorContext, err) => reject(err))
       .build();
   });
+}
+
+async function connect(config: ServerConfig): Promise<DbConnection> {
+  const tokenKey = `dispatch.stdb-token.${config.spacetimeUri}.${config.databaseName}`;
+  const token = localStorage.getItem(tokenKey) ?? undefined;
+  try {
+    return await connectOnce(config, tokenKey, token);
+  } catch (err) {
+    if (!token || !isStaleTokenError(err)) throw err;
+    localStorage.removeItem(tokenKey);
+    return connectOnce(config, tokenKey);
+  }
 }
 
 function getTableAccessor<T>(name: string): TableAccessor<T> | undefined {

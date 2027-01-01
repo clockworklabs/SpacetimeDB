@@ -650,10 +650,15 @@ const baseReq: ChatRequest = {
   assert(b.max_tokens === 256, `openrouter: max_tokens carried`);
 }
 
-// 21. openAiProvider differs only in URL (same wire format).
+// 21. openAiProvider differs in URL and token limit field.
 {
   const { url, headers, body } = openAiProvider.buildRequest(baseReq);
   assert(JSON.parse(body).messages[1].content === 'hi', 'openai: user text');
+  assert(
+    JSON.parse(body).max_completion_tokens === 256 &&
+      !('max_tokens' in JSON.parse(body)),
+    `openai: limit sent as max_completion_tokens`
+  );
   assert(
     url === 'https://api.openai.com/v1/chat/completions',
     `openai: native OpenAI URL`
@@ -881,6 +886,59 @@ const baseReq: ChatRequest = {
   assert(
     r.toolCalls[0].function.arguments === '{"msg":"hi"}',
     `parse-anthropic: input -> JSON-stringified arguments`
+  );
+}
+
+// 28b. An empty Anthropic reply is left out of later requests.
+{
+  const { body } = anthropicProvider.buildRequest({
+    ...baseReq,
+    messages: [
+      { role: 'user', content: 'hi' },
+      { role: 'assistant', content: '' },
+      { role: 'user', content: 'hello?' },
+    ],
+  });
+  assert(
+    JSON.parse(body).messages.length === 2,
+    `anthropic: empty assistant message skipped`
+  );
+}
+
+// 28c. OpenRouter errors in a 200 response keep their code, so 502 is retried.
+for (const failed of [
+  { error: { code: 502, message: 'upstream' } },
+  {
+    choices: [
+      {
+        finish_reason: 'error',
+        error: { code: 502 },
+        message: { content: 'partial' },
+      },
+    ],
+  },
+]) {
+  let calls = 0;
+  const result = callChat(
+    {
+      fetch(_url, init) {
+        calls++;
+        assert(
+          init.timeout?.micros === 180_000_000n,
+          `callChat: uses the longest host timeout`
+        );
+        return { status: 200, text: () => JSON.stringify(failed) };
+      },
+    },
+    openRouterProvider,
+    { ...baseReq, retries: 1 }
+  );
+  assert(
+    calls === 2 &&
+      !result.ok &&
+      result.error.kind === 'http' &&
+      result.error.status === 502,
+    `openrouter: error in a 200 response is an http error`
   );
 }
 
