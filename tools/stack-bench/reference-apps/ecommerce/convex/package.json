@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@auth/core": "0.41.1",
-    "@convex-dev/auth": "0.0.95",
+    "@auth/core": "0.41.3",
+    "@convex-dev/auth": "0.0.101",
     "convex": "1.51.0",
     "lucia": "3.2.2"
   },
@@ -12,5 +12,8 @@
     "prepare-auth": "node prepare-auth.mjs",
     "seed": "node seed.mjs",
     "start": "bash ./start.sh"
+  },
+  "overrides": {
+    "ws": "^8.23.0"
   }
 }

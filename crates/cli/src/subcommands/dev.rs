@@ -6,8 +6,8 @@ use crate::spacetime_config::{
 };
 use crate::subcommands::init;
 use crate::util::{
-    add_auth_header_opt, database_identity, find_module_path, get_auth_header, get_login_token_or_log_in,
-    spacetime_reverse_dns, strip_verbatim_prefix, ResponseExt,
+    database_identity, find_module_path, get_auth_header, send_with_auth, spacetime_reverse_dns, strip_verbatim_prefix,
+    AuthHeader, IfLoggedOut, ResponseExt,
 };
 use crate::{common_args, generate};
 use crate::{publish, tasks};
@@ -534,7 +534,15 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             generate_database_name()
         } else {
             // If not logged in before, but login was successful just now, this will have the token
-            let token = get_login_token_or_log_in(&mut config, Some(resolved_server), !force).await?;
+            let auth_header = get_auth_header(
+                &mut config,
+                false,
+                IfLoggedOut::LogIn {
+                    server: Some(resolved_server),
+                    interactive: !force,
+                },
+            )
+            .await?;
 
             let choice = FuzzySelect::with_theme(&ColorfulTheme::default())
                 .with_prompt("Database selection")
@@ -545,7 +553,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             if choice == 0 {
                 generate_database_name()
             } else {
-                select_database(&config, resolved_server, &token).await?
+                select_database(&config, resolved_server, &auth_header).await?
             }
         };
 
@@ -623,7 +631,7 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             })
             .unwrap_or(false);
 
-    if needs_maincloud_login && config.spacetimedb_token().is_none() {
+    if needs_maincloud_login && !crate::util::is_logged_in(&config) {
         let should_login = Confirm::new()
             .with_prompt("Would you like to sign in now?")
             .default(true)
@@ -643,7 +651,11 @@ pub async fn exec(mut config: Config, args: &ArgMatches) -> Result<(), anyhow::E
             resolved_server = "local";
         } else {
             // Login
-            get_login_token_or_log_in(&mut config, Some(resolved_server), !force).await?;
+            let if_logged_out = IfLoggedOut::LogIn {
+                server: Some(resolved_server),
+                interactive: !force,
+            };
+            get_auth_header(&mut config, false, if_logged_out).await?;
         }
     }
 
@@ -1249,8 +1261,8 @@ fn with_dotnet_version_for_dev(
     entries
 }
 
-async fn select_database(config: &Config, server: &str, token: &str) -> Result<String, anyhow::Error> {
-    let identity = crate::util::decode_identity(&token.to_string())?;
+async fn select_database(config: &Config, server: &str, auth_header: &AuthHeader) -> Result<String, anyhow::Error> {
+    let identity = crate::util::decode_identity(auth_header.token().context("not logged in")?)?;
 
     let spinner = ProgressBar::new_spinner();
     spinner.set_style(
@@ -1262,15 +1274,12 @@ async fn select_database(config: &Config, server: &str, token: &str) -> Result<S
     spinner.enable_steady_tick(Duration::from_millis(100));
 
     let client = reqwest::Client::new();
-    let res = client
-        .get(format!(
-            "{}/v1/identity/{}/databases",
-            config.get_host_url(Some(server))?,
-            identity
-        ))
-        .bearer_auth(token)
-        .send()
-        .await?;
+    let request = client.get(format!(
+        "{}/v1/identity/{}/databases",
+        config.get_host_url(Some(server))?,
+        identity
+    ));
+    let res = send_with_auth(request, auth_header).await?;
 
     let result: DatabasesResult = res
         .json_or_error()
@@ -1366,7 +1375,15 @@ async fn start_log_stream(
 ) -> Result<JoinHandle<()>, anyhow::Error> {
     let server = server.map(|s| s.to_string());
     let host_url = config.get_host_url(server.as_deref())?;
-    let auth_header = get_auth_header(&mut config, false, server.as_deref(), false).await?;
+    let auth_header = get_auth_header(
+        &mut config,
+        false,
+        IfLoggedOut::LogIn {
+            server: server.as_deref(),
+            interactive: false,
+        },
+    )
+    .await?;
 
     let handle = tokio::spawn(async move {
         loop {
@@ -1389,8 +1406,8 @@ async fn stream_logs(
 ) -> Result<(), anyhow::Error> {
     let client = reqwest::Client::new();
     let builder = client.get(format!("{host_url}/v1/database/{database_identity}/logs"));
-    let builder = add_auth_header_opt(builder, auth_header);
-    let res = builder.query(&[("num_lines", "10"), ("follow", "true")]).send().await?;
+    let builder = builder.query(&[("num_lines", "10"), ("follow", "true")]);
+    let res = send_with_auth(builder, auth_header).await?;
 
     let status = res.status();
     if status.is_client_error() || status.is_server_error() {
