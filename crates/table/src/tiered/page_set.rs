@@ -1274,6 +1274,10 @@ struct PageAllocator<'a> {
 
     planned: BTreeMap<PageIndex, PlannedPage>,
     non_full: BTreeSet<(usize, PageIndex)>,
+    // Populated once cumulative skips of planned pages amortize copying `non_full_pages`.
+    committed_unplanned: Option<BTreeSet<(u64, PageIndex)>>,
+    committed_page_skips: u64,
+    next_free_slot: PageIndex,
     next_new_page: usize,
 }
 
@@ -1285,6 +1289,9 @@ impl<'a> PageAllocator<'a> {
 
             planned: <_>::default(),
             non_full: <_>::default(),
+            committed_unplanned: None,
+            committed_page_skips: 0,
+            next_free_slot: PageIndex(0),
             next_new_page: pages.num_pages(),
         }
     }
@@ -1336,26 +1343,60 @@ impl<'a> PageAllocator<'a> {
         Ok(page_index)
     }
 
-    fn find_page(&self, row_granules: usize) -> Option<PageIndex> {
+    fn find_page(&mut self, row_granules: usize) -> Option<PageIndex> {
         let planned = self
             .non_full
             .range((row_granules, PageIndex(0))..)
             .find_map(|&(_, index)| self.has_space(index, row_granules).then_some(index));
 
-        let committed = self
-            .pages
-            .non_full_pages()
-            .range((row_granules, PageIndex(0))..)
-            // A planned page shadows committed state.
-            .filter(|(_, index)| !self.planned.contains_key(index))
-            .find_map(|&(_, index)| {
-                self.pages
-                    .page_info(index)
-                    .unwrap()
-                    .has_space_for_row(self.fixed_row_size, row_granules)
-                    .unwrap()
-                    .then_some(index)
-            });
+        let pages = self.pages;
+        let fixed_row_size = self.fixed_row_size;
+        let fits = |index| {
+            pages
+                .page_info(index)
+                .unwrap()
+                .has_space_for_row(fixed_row_size, row_granules)
+                .unwrap()
+        };
+        let committed = 'committed: {
+            if self.committed_unplanned.is_none() {
+                const SKIPS_BEFORE_CACHE_MIN: u64 = 32;
+                let committed_pages = pages.non_full_pages();
+                let skips_before_cache = (committed_pages.len() as u64).max(SKIPS_BEFORE_CACHE_MIN);
+                assert!(self.committed_page_skips <= skips_before_cache);
+
+                let mut build_cache = false;
+                for &(_, index) in committed_pages.range((row_granules, PageIndex(0))..) {
+                    if self.planned.contains_key(&index) {
+                        self.committed_page_skips += 1;
+                        if self.committed_page_skips > skips_before_cache {
+                            build_cache = true;
+                            break;
+                        }
+                    } else if fits(index) {
+                        break 'committed Some(index);
+                    }
+                }
+                if !build_cache {
+                    break 'committed None;
+                }
+                assert!(self.committed_page_skips == skips_before_cache + 1);
+
+                // Pay for the table-wide copy only once cumulative skips amortize it.
+                let unplanned: BTreeSet<(u64, PageIndex)> = committed_pages
+                    .iter()
+                    .filter(|(_, index)| !self.planned.contains_key(index))
+                    .map(|&(granules, index)| (granules as u64, index))
+                    .collect();
+                assert!(unplanned.len() <= committed_pages.len());
+                self.committed_unplanned = Some(unplanned);
+            }
+            self.committed_unplanned
+                .as_ref()
+                .unwrap()
+                .range((row_granules as u64, PageIndex(0))..)
+                .find_map(|&(_, index)| fits(index).then_some(index))
+        };
 
         match (planned, committed) {
             (Some(a), Some(b)) => {
@@ -1371,10 +1412,13 @@ impl<'a> PageAllocator<'a> {
         if let Some(index) = self
             .pages
             .free_page_slots()
-            .iter()
+            .range(self.next_free_slot..)
+            .next()
             .copied()
-            .find(|index| !self.planned.contains_key(index))
         {
+            // Committed holes cannot be added during planning.
+            assert!(!self.planned.contains_key(&index));
+            self.next_free_slot = PageIndex(index.0 + 1);
             return index;
         }
 
@@ -1393,6 +1437,9 @@ impl<'a> PageAllocator<'a> {
         match self.planned.entry(page_index) {
             Entry::Vacant(entry) => {
                 let capacity = fault(page_index)?;
+                if let Some(committed) = &mut self.committed_unplanned {
+                    committed.remove(&(capacity.available_var_len_granules() as u64, page_index));
+                }
                 Ok(match entry.insert(PlannedPage::Existing(capacity)) {
                     PlannedPage::Existing(capacity) => capacity,
                     _ => unreachable!(),
@@ -1494,6 +1541,131 @@ mod tests {
     fn assert_fixed_row(pages: &PageSet, index: PageIndex, offset: PageOffset, value: u64) {
         let pin = pages.get_page(index).unwrap().unwrap();
         assert_eq!(pin.read().get_row_data(offset, Size(8)), &value.to_le_bytes());
+    }
+
+    #[test]
+    fn fragmented_commit_bounds_planned_page_skips_and_preserves_placement() {
+        const PAGE_COUNT: u64 = 2_048;
+        let fixed_row_size = Size(8);
+        let (manager, mut blobs) = shared_page_and_blob_cache(PAGE_COUNT);
+        let mut pages = PageSet::new(manager, EvictionPolicy::Memory, fixed_row_size);
+        pages.set_contents(
+            (0..PAGE_COUNT).flat_map(|_| [Some(Page::new(fixed_row_size)), None]),
+            fixed_row_size,
+        );
+        for index in 0..PAGE_COUNT {
+            write_fixed_row(&mut pages, &mut blobs, PageIndex(index * 2), index);
+        }
+        let capacity = |index| {
+            let page = pages.get_page(index).unwrap().unwrap();
+            Ok::<_, Infallible>(page.read().metadata(fixed_row_size).into())
+        };
+        let mut allocator = PageAllocator::new(&pages, fixed_row_size);
+        assert_eq!(allocator.find_page(0), Some(PageIndex(0)));
+
+        // Keep two committed candidates, one between deleted pages and one at the end.
+        for index in (0..PAGE_COUNT - 1).filter(|&index| index != PAGE_COUNT / 2) {
+            allocator.prepare_delete(PageIndex(index * 2), 0, capacity).unwrap();
+        }
+        // Reaching the exact table-size skip budget does not build the cache yet.
+        for expected_skips in [PAGE_COUNT / 2, PAGE_COUNT] {
+            assert_eq!(allocator.find_page(0), Some(PageIndex(PAGE_COUNT)));
+            assert!(allocator.committed_unplanned.is_none());
+            assert_eq!(allocator.committed_page_skips, expected_skips);
+        }
+        assert_eq!(
+            pages.evict((PAGE_COUNT - 1) * PAGE_SIZE as u64).unwrap(),
+            PAGE_SIZE as u64
+        );
+
+        // These inserts consume almost a page each, exposing the chosen page and slot order.
+        let granules = PageCapacity::empty(fixed_row_size).available_var_len_granules() - 1;
+        for expected in [PAGE_COUNT, (PAGE_COUNT - 1) * 2]
+            .into_iter()
+            .chain((1..PAGE_COUNT * 2).step_by(2))
+        {
+            assert_eq!(
+                allocator.prepare_insert(granules, capacity).unwrap(),
+                PageIndex(expected)
+            );
+        }
+        assert_eq!(allocator.find_page(granules), None);
+        assert_eq!(
+            allocator.prepare_insert(granules, capacity).unwrap(),
+            PageIndex(PAGE_COUNT * 2)
+        );
+        assert!(allocator.committed_unplanned.as_ref().is_some_and(BTreeSet::is_empty));
+        assert_eq!(allocator.committed_page_skips, PAGE_COUNT + 1);
+    }
+
+    #[test]
+    fn small_commit_skipping_planned_pages_does_not_build_committed_cache() {
+        const PAGE_COUNT: u64 = 512;
+        const PLANNED_COUNT: u64 = 33;
+        let fixed_row_size = Size(8);
+        let (manager, mut blobs) = shared_page_and_blob_cache(PAGE_COUNT);
+        let mut pages = PageSet::new(manager, EvictionPolicy::Disk, fixed_row_size);
+        pages.set_contents((0..PAGE_COUNT).map(|_| Some(Page::new(fixed_row_size))), fixed_row_size);
+        for index in 0..PAGE_COUNT {
+            write_fixed_row(&mut pages, &mut blobs, PageIndex(index), index * 2);
+            write_fixed_row(&mut pages, &mut blobs, PageIndex(index), index * 2 + 1);
+        }
+        let capacity = |index| {
+            let page = pages.get_page(index).unwrap().unwrap();
+            Ok::<_, Infallible>(page.read().metadata(fixed_row_size).into())
+        };
+
+        // Deleting one fixed-size row from 33 non-full pages keeps planned page 0 winning.
+        let mut allocator = PageAllocator::new(&pages, fixed_row_size);
+        for index in 0..PLANNED_COUNT {
+            allocator.prepare_delete(PageIndex(index), 0, capacity).unwrap();
+        }
+        assert_eq!(allocator.prepare_insert(0, capacity).unwrap(), PageIndex(0));
+        assert!(allocator.committed_unplanned.is_none());
+        assert_eq!(allocator.committed_page_skips, PLANNED_COUNT);
+
+        // Emptying those 33 pages forces the insert onto the first unplanned committed page.
+        let mut allocator = PageAllocator::new(&pages, fixed_row_size);
+        for index in 0..PLANNED_COUNT {
+            allocator.prepare_delete(PageIndex(index), 0, capacity).unwrap();
+            allocator.prepare_delete(PageIndex(index), 0, capacity).unwrap();
+        }
+        assert_eq!(allocator.prepare_insert(0, capacity).unwrap(), PageIndex(PLANNED_COUNT));
+        assert!(allocator.committed_unplanned.is_none());
+        assert_eq!(allocator.committed_page_skips, PLANNED_COUNT);
+
+        // Tables smaller than the minimum floor wait until 33 cumulative skips before caching.
+        const SMALL_PAGE_COUNT: u64 = 8;
+        let (small_manager, mut small_blobs) = shared_page_and_blob_cache(SMALL_PAGE_COUNT);
+        let mut small_pages = PageSet::new(small_manager, EvictionPolicy::Disk, fixed_row_size);
+        small_pages.set_contents(
+            (0..SMALL_PAGE_COUNT).map(|_| Some(Page::new(fixed_row_size))),
+            fixed_row_size,
+        );
+        for index in 0..SMALL_PAGE_COUNT {
+            write_fixed_row(&mut small_pages, &mut small_blobs, PageIndex(index), index);
+        }
+        let small_capacity = |index| {
+            let page = small_pages.get_page(index).unwrap().unwrap();
+            Ok::<_, Infallible>(page.read().metadata(fixed_row_size).into())
+        };
+        let mut small_allocator = PageAllocator::new(&small_pages, fixed_row_size);
+        for index in 0..SMALL_PAGE_COUNT {
+            small_allocator
+                .prepare_delete(PageIndex(index), 0, small_capacity)
+                .unwrap();
+        }
+        for lookup in 1..=4 {
+            assert_eq!(small_allocator.find_page(0), None);
+            assert!(small_allocator.committed_unplanned.is_none());
+            assert_eq!(small_allocator.committed_page_skips, lookup * SMALL_PAGE_COUNT);
+        }
+        assert_eq!(small_allocator.find_page(0), None);
+        assert!(small_allocator
+            .committed_unplanned
+            .as_ref()
+            .is_some_and(BTreeSet::is_empty));
+        assert_eq!(small_allocator.committed_page_skips, 33);
     }
 
     #[test]
