@@ -748,6 +748,61 @@ fn write_remote_bindings_mod(out_dir: &Path, dependency_name: &str) -> anyhow::R
     Ok(())
 }
 
+fn write_generated_files(
+    lang: Language,
+    out_dir: &Path,
+    mut generated_files: Vec<OutputFile>,
+) -> anyhow::Result<BTreeSet<PathBuf>> {
+    // Compare the final formatted Rust with the existing files. Formatting in the
+    // destination would invalidate Cargo's timestamps even for unchanged bindings.
+    if lang == Language::Rust && !generated_files.is_empty() {
+        let temp = tempfile::tempdir()?;
+        // Keep the project's rustfmt settings when formatting outside the output tree.
+        if let Some(config) = std::path::absolute(out_dir)?
+            .ancestors()
+            .flat_map(|dir| [dir.join(".rustfmt.toml"), dir.join("rustfmt.toml")])
+            .find(|path| path.is_file())
+        {
+            fs::copy(config, temp.path().join("rustfmt.toml"))?;
+        }
+
+        let mut paths = BTreeSet::new();
+        for file in &generated_files {
+            let path = temp.path().join(&file.filename);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&path, &file.code)?;
+            paths.insert(path);
+        }
+        if let Err(err) = rustfmt(paths) {
+            eprintln!("Could not format generated files: {err}");
+        } else {
+            for file in &mut generated_files {
+                file.code = fs::read_to_string(temp.path().join(&file.filename))?;
+            }
+        }
+    }
+
+    let mut paths = BTreeSet::new();
+    fs::create_dir_all(out_dir)?;
+    for OutputFile { filename, code } in generated_files {
+        let fname = Path::new(&filename);
+        if let Some(parent) = fname.parent().filter(|p| !p.as_os_str().is_empty()) {
+            println!("Creating directory {}", out_dir.join(parent).display());
+            fs::create_dir_all(out_dir.join(parent))?;
+        }
+        let path = out_dir.join(fname);
+        if !path.exists() || fs::read_to_string(&path)? != code {
+            println!("Writing file {}", path.display());
+            fs::write(&path, code)?;
+        }
+        paths.insert(path);
+    }
+
+    Ok(paths)
+}
+
 pub async fn run_prepared_generate_configs(
     run_configs: Vec<GenerateRunConfig>,
     extract_descriptions: ExtractDescriptions,
@@ -798,7 +853,6 @@ pub async fn run_prepared_generate_configs(
             extract_descriptions(&path).context("could not extract schema")?
         };
 
-        let mut paths = BTreeSet::new();
         let private_tables = private_table_names(&module);
         if !private_tables.is_empty() && !run.include_private {
             println!("Skipping private tables during codegen: {}.", private_tables.join(", "));
@@ -863,20 +917,7 @@ pub async fn run_prepared_generate_configs(
             generate(&module, gen_lang, &options)
         };
 
-        fs::create_dir_all(&run.out_dir)?;
-        for OutputFile { filename, code } in generated_files {
-            let fname = Path::new(&filename);
-            if let Some(parent) = fname.parent().filter(|p| !p.as_os_str().is_empty()) {
-                println!("Creating directory {}", run.out_dir.join(parent).display());
-                fs::create_dir_all(run.out_dir.join(parent))?;
-            }
-            let path = run.out_dir.join(fname);
-            if !path.exists() || fs::read_to_string(&path)? != code {
-                println!("Writing file {}", path.display());
-                fs::write(&path, code)?;
-            }
-            paths.insert(path);
-        }
+        let paths = write_generated_files(run.lang, &run.out_dir, generated_files)?;
 
         let cleanup_root = match (run.bindings, &run.dependency_name, run.lang) {
             (BindingKind::Module, Some(name), _) => run.out_dir.join(name),
@@ -926,7 +967,9 @@ pub async fn run_prepared_generate_configs(
             }
         }
 
-        if let Err(err) = run.lang.format_files(&run.out_dir, paths) {
+        if run.lang == Language::Csharp
+            && let Err(err) = dotnet_format(&run.out_dir, paths)
+        {
             eprintln!("Could not format generated files: {err}");
         }
 
@@ -1092,21 +1135,6 @@ impl Language {
             Language::Cpp => "C++",
         }
     }
-
-    fn format_files(&self, project_dir: &Path, generated_files: BTreeSet<PathBuf>) -> anyhow::Result<()> {
-        match self {
-            Language::Rust => rustfmt(generated_files)?,
-            Language::Csharp => dotnet_format(project_dir, generated_files)?,
-            Language::TypeScript => {
-                // TODO: implement formatting.
-            }
-            Language::UnrealCpp | Language::Cpp => {
-                // TODO: implement formatting.
-            }
-        }
-
-        Ok(())
-    }
 }
 
 pub type ExtractDescriptions = fn(&Path) -> anyhow::Result<ModuleDef>;
@@ -1119,6 +1147,42 @@ mod tests {
     use super::*;
     use crate::spacetime_config::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn unchanged_formatted_rust_bindings_keep_their_timestamps() -> anyhow::Result<()> {
+        let project = tempfile::tempdir()?;
+        fs::write(project.path().join("rustfmt.toml"), "tab_spaces = 4")?;
+        let src = project.path().join("src");
+        fs::create_dir(&src)?;
+        fs::write(src.join(".rustfmt.toml"), "tab_spaces = 2")?;
+        let out = src.join("module_bindings");
+        let generate = |value| {
+            write_generated_files(
+                Language::Rust,
+                &out,
+                vec![OutputFile {
+                    filename: "receiver/mod.rs".into(),
+                    code: format!("pub fn value()->u32{{{value}}}"),
+                }],
+            )
+        };
+        let path = out.join("receiver/mod.rs");
+        generate(1)?;
+        assert_eq!(
+            fs::read_to_string(&path)?.replace("\r\n", "\n"),
+            "pub fn value() -> u32 {\n  1\n}\n"
+        );
+        std::fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(std::time::UNIX_EPOCH)?;
+        let modified = fs::metadata(&path)?.modified()?;
+        assert!(generate(1)?.contains(&path));
+        assert_eq!(fs::metadata(&path)?.modified()?, modified);
+        generate(2)?;
+        assert!(fs::read_to_string(&path)?.contains("  2"));
+        Ok(())
+    }
 
     /// Helper to build a SpacetimeConfig with generate entries (database-centric)
     fn make_gen_config(
