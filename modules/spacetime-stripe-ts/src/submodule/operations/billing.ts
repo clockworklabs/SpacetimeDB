@@ -236,6 +236,8 @@ export type CheckoutSessionResult = {
   clientSecret?: string;
 };
 
+const CUSTOMER_RETRY_WINDOW_MICROS = 600_000_000n;
+
 export function findUserCustomerId(
   ctx: ProcedureModuleCtx,
   userId: string
@@ -285,13 +287,17 @@ export function getOrCreateUserCustomer(
       .map(customer => customer.stripeCustomerId)
       .sort()
   );
+  // Stripe replays a saved 500 for as long as it keeps the key.
+  const retryWindow = String(
+    ctx.timestamp.microsSinceUnixEpoch / CUSTOMER_RETRY_WINDOW_MICROS
+  );
   const customerId = createCustomerInStripeAndSync(ctx, {
     secretKey: cfg.secretKey,
     stripeVersion: cfg.stripeVersion,
     email: args.email,
     name: args.name,
     metadataJson: JSON.stringify({ ...args.metadata, userId: args.userId }),
-    idempotencyKey: `customer:${bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([ctx.databaseIdentity.toHexString(), args.userId, generation]))))}`,
+    idempotencyKey: `customer:${bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([ctx.databaseIdentity.toHexString(), args.userId, generation, retryWindow]))))}`,
   });
   return { customerId, isNew: true };
 }
@@ -471,6 +477,24 @@ function patchSubscriptionFromStripe(
   const parsed = safeJsonParse(response.body);
   if (!isRecord(parsed))
     throwSenderError(errors.subscriptionUpdateInvalidResponse);
+  // A repeated key returns Stripe's saved response, which may be out of date.
+  return args.idempotencyKey
+    ? readSubscription(ctx, args.stripeSubscriptionId)
+    : parsed;
+}
+
+function readSubscription(
+  ctx: ProcedureModuleCtx,
+  stripeSubscriptionId: string
+): JsonRecord {
+  const response = stripeRequest(ctx, {
+    method: 'GET',
+    path: `/v1/subscriptions/${encodeURIComponent(stripeSubscriptionId)}`,
+  });
+  const parsed = safeJsonParse(response.body);
+  if (response.status < 200 || response.status >= 300 || !isRecord(parsed)) {
+    throwSenderError(errors.subscriptionLookupInvalidResponse);
+  }
   return parsed;
 }
 
@@ -668,15 +692,10 @@ function updateSubscriptionQuantityInStripe(
     );
   }
 
-  const refreshed = stripeRequest(ctx, {
-    method: 'GET',
-    path: `/v1/subscriptions/${encodeURIComponent(args.stripeSubscriptionId)}`,
-  });
-  const parsed = safeJsonParse(refreshed.body);
-  if (refreshed.status < 200 || refreshed.status >= 300 || !isRecord(parsed)) {
-    throwSenderError(errors.subscriptionLookupInvalidResponse);
-  }
-  syncSubscriptionObjectFromStripe(ctx, parsed);
+  syncSubscriptionObjectFromStripe(
+    ctx,
+    readSubscription(ctx, args.stripeSubscriptionId)
+  );
   return {};
 }
 

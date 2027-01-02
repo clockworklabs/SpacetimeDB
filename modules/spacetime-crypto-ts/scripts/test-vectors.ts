@@ -264,6 +264,11 @@ assertResult(
   fails('invalidTimestamp')
 );
 assertResult(
+  'header key matching an object property is rejected',
+  verifyStripeSignature({ ...stripe, signatureHeader: 'constructor=1' }),
+  fails('missingSignature')
+);
+assertResult(
   'old timestamp rejected when tolerance enforced',
   verifyStripeSignature({
     ...stripe,

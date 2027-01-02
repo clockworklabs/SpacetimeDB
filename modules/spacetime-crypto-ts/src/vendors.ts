@@ -66,7 +66,7 @@ export interface StripeVerifyOpts {
 export function verifyStripeSignature(opts: StripeVerifyOpts): VerifyResult {
   // Parse "t=1709836800,v1=abcdef,v1=12345..." into a map.
   // Multiple v1 entries are possible after key rotation; any match wins.
-  const fields: Record<string, string[]> = {};
+  const fields: Record<string, string[]> = Object.create(null);
   for (const part of opts.signatureHeader.split(',')) {
     const eq = part.indexOf('=');
     if (eq < 0) continue;

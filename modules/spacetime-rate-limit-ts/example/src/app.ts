@@ -216,9 +216,8 @@ async function loadServerConfig(): Promise<ServerConfig> {
   return (await r.json()) as ServerConfig;
 }
 
-function isStoredTokenAuthError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err);
-  return /unauthorized|verify token|websocket-token/i.test(message);
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
 }
 
 function connectOnce(
@@ -272,7 +271,7 @@ async function connect(cfg: ServerConfig): Promise<DbConnection> {
   try {
     return await connectOnce(cfg, tokenKey, token);
   } catch (err) {
-    if (token && isStoredTokenAuthError(err)) {
+    if (token && isStaleTokenError(err)) {
       window.localStorage.removeItem(tokenKey);
       return connectOnce(cfg, tokenKey);
     }

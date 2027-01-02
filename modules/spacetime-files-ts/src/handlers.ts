@@ -9,6 +9,13 @@ type FileRow = Infer<typeof file.rowType>;
 
 export type FileMetadata = ReturnType<typeof snapshotMetadata>;
 
+function notModified(headers: Record<string, string>): SyncResponse {
+  return new SyncResponse('', {
+    status: 304,
+    headers: { etag: headers.etag, 'cache-control': headers['cache-control'] },
+  });
+}
+
 function snapshotMetadata(file: FileRow) {
   return {
     id: file.id,
@@ -58,12 +65,8 @@ export function serveFile(
   if (!allowed(metadata)) return new SyncResponse('forbidden', { status: 403 });
 
   const headers = responseHeaders(metadata);
-  if (req.headers.get('if-none-match') === headers.etag) {
-    return new SyncResponse('', {
-      status: 304,
-      headers: { etag: headers.etag },
-    });
-  }
+  if (req.headers.get('if-none-match') === headers.etag)
+    return notModified(headers);
   if (method === 'HEAD') return new SyncResponse('', { status: 200, headers });
 
   // Load bytes only for a GET that needs a body. Recheck access against the
@@ -76,12 +79,8 @@ export function serveFile(
   if (!file) return new SyncResponse('not found', { status: 404 });
   if (!allowed(file)) return new SyncResponse('forbidden', { status: 403 });
   const finalHeaders = responseHeaders(file);
-  if (req.headers.get('if-none-match') === finalHeaders.etag) {
-    return new SyncResponse('', {
-      status: 304,
-      headers: { etag: finalHeaders.etag },
-    });
-  }
+  if (req.headers.get('if-none-match') === finalHeaders.etag)
+    return notModified(finalHeaders);
   return new SyncResponse(file.bytes, {
     status: 200,
     headers: finalHeaders,

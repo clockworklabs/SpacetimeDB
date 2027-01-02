@@ -1,10 +1,15 @@
 import * as assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { Timestamp } from 'spacetimedb';
-import { ingestStripeWebhook } from '../src/submodule/operations';
+import { Identity, Timestamp } from 'spacetimedb';
+import {
+  ingestStripeWebhook,
+  pruneWebhookEvents,
+} from '../src/submodule/operations';
+import { getCustomerByUserId } from '../src/submodule/operations/queries';
 import { handleStripeWebhook } from '../src/submodule/operations/webhook';
 import {
   createUserCheckoutSession,
+  getOrCreateUserCustomer,
   createUserCustomerPortalSession,
   cancelUserSubscription,
   reactivateUserSubscription,
@@ -222,10 +227,45 @@ updateUserSubscriptionQuantity(billing, {
   stripeSubscriptionId: 'sub_buyer',
   quantity: 3n,
 });
+// A repeated key returns Stripe's saved response, so the row comes from a read.
+cancelUserSubscription(billing, {
+  userId: 'buyer',
+  stripeSubscriptionId: 'sub_buyer',
+  idempotencyKey: 'cancel-1',
+});
+assert.deepEqual(
+  calls.slice(-2).map(call => (call as { method?: string }).method),
+  ['POST', 'GET']
+);
 const change = calls.find(call =>
   call.url.endsWith('/subscription_items/si_first')
 );
 assert.equal(new URLSearchParams(change?.body).get('quantity'), '3');
+
+// Concurrent calls share a key. A later retry gets past a saved 500.
+const customerKey = (seconds: number) => {
+  assert.throws(
+    () =>
+      getOrCreateUserCustomer(
+        {
+          timestamp: new Timestamp(BigInt(nowSeconds + seconds) * 1_000_000n),
+          databaseIdentity: new Identity(1n),
+          withTx: billing.withTx,
+          http: {
+            fetch: (url: string, init: (typeof calls)[number]) => {
+              calls.push({ ...init, url });
+              return { status: 500, text: () => '{}' };
+            },
+          },
+        } as never,
+        { userId: 'new' }
+      ),
+    /create_customer_failed:500/
+  );
+  return calls.at(-1)?.headers['Idempotency-Key'];
+};
+assert.equal(customerKey(0), customerKey(5));
+assert.notEqual(customerKey(0), customerKey(600));
 process.stdout.write('stripe billing tests passed\n');
 
 // Two subscription events in the same second with the same status rank cannot
@@ -327,3 +367,142 @@ assert.equal(tieStored.status, 'past_due');
 assert.equal(tieStored.quantity, 3n);
 assert.equal(tieStored.eventCreatedUnix, BigInt(nowSeconds));
 process.stdout.write('stripe webhook tie tests passed\n');
+
+// Stored rows after a sequence of events, using in-memory tables.
+type Row = Record<string, unknown>;
+const indexColumns: Record<string, string> = {
+  byUserId: 'userId',
+  bySubscription: 'stripeSubscriptionId',
+  byInvoice: 'stripeInvoiceId',
+};
+function memoryTable() {
+  const rows: Row[] = [];
+  const own = {
+    rows,
+    insert: (row: Row) => rows.push(row),
+    delete: (row: Row) => rows.splice(rows.indexOf(row), 1),
+  };
+  return new Proxy(own as typeof own & Record<string, unknown>, {
+    get(target, key: string) {
+      if (key in target) return target[key];
+      if (key === 'byReceivedAt') return { filter: () => [...rows] };
+      const column = indexColumns[key] ?? key;
+      return {
+        find: (value: unknown) => rows.find(row => row[column] === value),
+        filter: (value: unknown) => rows.filter(row => row[column] === value),
+        update: (next: Row) => {
+          rows[rows.findIndex(row => row[column] === next[column])] = next;
+        },
+      };
+    },
+  });
+}
+const memory: Record<string, ReturnType<typeof memoryTable>> = {};
+const memoryTx = {
+  timestamp: tx.timestamp,
+  senderAuth: { isInternal: true },
+  db: new Proxy(memory, {
+    get: (tables, name: string) => (tables[name] ??= memoryTable()),
+  }),
+};
+memoryTx.db.stripeConfig.insert({
+  singleton: true,
+  webhookSigningSecret: webhookSecret,
+});
+let eventCount = 0;
+function deliver(type: string, object: Row) {
+  const eventId = `evt_memory_${++eventCount}`;
+  const payloadJson = JSON.stringify({
+    id: eventId,
+    type,
+    livemode: false,
+    created: nowSeconds + eventCount,
+    data: { object },
+  });
+  ingestStripeWebhook(memoryTx as never, {
+    eventId,
+    eventType: type,
+    livemode: false,
+    payloadJson,
+    signatureHeader: `t=${nowSeconds},v1=${createHmac('sha256', webhookSecret).update(`${nowSeconds}.${payloadJson}`).digest('hex')}`,
+  });
+  const event = memory.stripeWebhookEvent.rows.at(-1);
+  assert.equal((event?.status as { tag: string }).tag, 'Processed');
+}
+
+// Removing the email in Stripe clears it here.
+deliver('customer.created', { id: 'cus_1', email: 'a@example.com', name: 'A' });
+deliver('customer.updated', { id: 'cus_1', email: null, name: 'A' });
+assert.equal(memory.stripeCustomer.rows[0].email, undefined);
+assert.equal(memory.stripeCustomer.rows[0].name, 'A');
+
+// The subscription arrives last and supplies the owner. The customer portal
+// cancels with `cancel_at` and leaves `cancel_at_period_end` false.
+const periodEnd = nowSeconds + 86_400;
+deliver('invoice.paid', {
+  id: 'in_1',
+  customer: 'cus_1',
+  subscription: 'sub_1',
+  status: 'paid',
+  amount_due: 500,
+  amount_paid: 500,
+  created: nowSeconds,
+});
+deliver('payment_intent.succeeded', {
+  id: 'pi_1',
+  customer: 'cus_1',
+  invoice: 'in_1',
+  amount: 500,
+  currency: 'usd',
+  status: 'succeeded',
+  created: nowSeconds,
+});
+deliver('customer.subscription.updated', {
+  id: 'sub_1',
+  customer: 'cus_1',
+  status: 'active',
+  cancel_at_period_end: false,
+  cancel_at: periodEnd,
+  items: { data: [{ quantity: 1, current_period_end: periodEnd }] },
+  metadata: { userId: 'buyer' },
+});
+assert.equal(memory.stripeSubscription.rows[0].cancelAtPeriodEnd, true);
+assert.equal(memory.stripeInvoice.rows[0].userId, 'buyer');
+assert.equal(memory.stripePayment.rows[0].userId, 'buyer');
+
+// A full batch schedules another run.
+memory.stripeWebhookEvent.rows.length = 0;
+for (let i = 0; i < 501; i++)
+  memory.stripeWebhookEvent.insert({ eventId: `evt_old_${i}` });
+const prune = () => pruneWebhookEvents(memoryTx as never, { arg: {} } as never);
+prune();
+assert.equal(memory.stripeWebhookEvent.rows.length, 1);
+assert.equal(memory.stripeWebhookPruneTick.rows.length, 1);
+prune();
+assert.equal(memory.stripeWebhookPruneTick.rows.length, 1);
+
+// A deleted customer is skipped when the user has another one.
+const admin = Identity.zero();
+const queryTx = {
+  sender: admin,
+  db: {
+    stripeAdminIdentity: { identity: { find: () => ({ identity: admin }) } },
+    stripeCustomer: {
+      byUserId: {
+        filter: () => [
+          { stripeCustomerId: 'cus_old', deleted: true },
+          { stripeCustomerId: 'cus_new', deleted: false },
+        ],
+      },
+    },
+  },
+};
+const found = getCustomerByUserId(
+  {
+    sender: admin,
+    withTx: (fn: (root: typeof queryTx) => unknown) => fn(queryTx),
+  } as never,
+  { userId: 'buyer' }
+);
+assert.equal(found?.stripeCustomerId, 'cus_new');
+process.stdout.write('stripe stored row tests passed\n');

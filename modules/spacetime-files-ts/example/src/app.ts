@@ -52,6 +52,10 @@ async function loadServerConfig(): Promise<ServerConfig> {
   return (await res.json()) as ServerConfig;
 }
 
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
 function connect(config: ServerConfig): Promise<DbConnection> {
   return new Promise((resolve, reject) => {
     DbConnection.builder()
@@ -1140,7 +1144,7 @@ async function main(): Promise<void> {
       conn = await connect(config);
     } catch (err) {
       // Stale stored token (server wiped/rekeyed): drop it, retry anonymously.
-      if (!authToken) throw err;
+      if (!authToken || !isStaleTokenError(err)) throw err;
       authToken = undefined;
       clearStdbToken();
       conn = await connect(config);

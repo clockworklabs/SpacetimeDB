@@ -27,6 +27,8 @@ export const MIN_PASSWORD_LEN = 8;
 export const MAX_PASSWORD_LEN = 1024;
 export const MAX_EMAIL_LEN = 320;
 const MAX_NAME_LEN = 128;
+// One address only: mailers can treat a comma or a line break as more recipients.
+const EMAIL_PATTERN = /^[^\s@,;<>]+@[^\s@,;<>]+$/;
 
 export function passwordAccount(tx: AuthTransactionCtx, userId: string) {
   for (const a of tx.db.authAccount.userId.filter(userId)) {
@@ -58,7 +60,7 @@ export function passwordSignup(
   if (body.password.length > MAX_PASSWORD_LEN)
     throw new HttpError('password_too_long', 400);
   const email = body.email.toLowerCase().trim();
-  if (email.length === 0 || email.length > MAX_EMAIL_LEN)
+  if (email.length > MAX_EMAIL_LEN || !EMAIL_PATTERN.test(email))
     throw new HttpError('invalid_email', 400);
   if (body.name !== undefined && body.name.length > MAX_NAME_LEN)
     throw new HttpError('name_too_long', 400);

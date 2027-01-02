@@ -134,6 +134,10 @@ function connectAttempt(token: string | undefined): Promise<ConnectedServer> {
   });
 }
 
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
 async function connect(): Promise<ConnectedServer> {
   const stored = loadServerToken(
     SERVER_TOKEN_PATH,
@@ -142,7 +146,7 @@ async function connect(): Promise<ConnectedServer> {
   try {
     return await connectAttempt(stored.token);
   } catch (error) {
-    if (stored.source !== 'file') throw error;
+    if (stored.source !== 'file' || !isStaleTokenError(error)) throw error;
     discardStoredServerToken(SERVER_TOKEN_PATH);
     console.warn(
       '[stdb] stored server token was rejected; creating a new identity'

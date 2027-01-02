@@ -6,6 +6,7 @@ import {
   MAX_FAILURES,
   MAX_HISTORY_CAP,
   MAX_INTERVAL_SECONDS,
+  nextAfterFire,
   normalizeHistoryCap,
   normalizeJobArgs,
   normalizeJobName,
@@ -30,6 +31,27 @@ for (const invalid of [
 assert.throws(() => normalizeJobName(`a${'b'.repeat(48)}`), /invalid_job_name/);
 
 const now = utcMicros('2028-03-01T00:00:00.000Z');
+for (const expression of ['0 9 * *', '0 0 9 * * * *']) {
+  assert.throws(
+    () => normalizeSchedule(expression, undefined, now),
+    /cron\.invalid_expression/
+  );
+}
+assert.doesNotThrow(() => normalizeSchedule('@daily', undefined, now));
+
+// 01:30 happens twice when New York leaves daylight saving time.
+assert.equal(
+  nextAfterFire(
+    {
+      tag: 'Calendar',
+      value: { expression: '30 1 * * *', timezone: 'America/New_York' },
+    } as never,
+    utcMicros('2026-11-01T05:30:00.000Z'),
+    utcMicros('2026-11-01T06:10:00.000Z')
+  ),
+  utcMicros('2026-11-02T06:30:00.000Z')
+);
+
 for (const everySeconds of [0, -1, 1.5, MAX_INTERVAL_SECONDS + 1]) {
   assert.throws(
     () => normalizeSchedule({ everySeconds }, undefined, now),

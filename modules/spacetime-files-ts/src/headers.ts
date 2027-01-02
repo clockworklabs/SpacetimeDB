@@ -22,8 +22,8 @@ export function responseHeaders(file: {
     etag: `"${file.sha256Hex}"`,
     'cache-control':
       file.visibility === FILE_VISIBILITY_PUBLIC
-        ? 'public, max-age=300, must-revalidate'
-        : 'private, max-age=60, must-revalidate',
+        ? 'public, no-cache'
+        : 'private, no-store',
     'x-content-type-options': 'nosniff',
     'content-security-policy': 'sandbox',
   };

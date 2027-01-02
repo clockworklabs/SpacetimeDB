@@ -91,9 +91,9 @@ if (url) location.assign(url);
 Fulfill from webhook state, not from the redirect. See
 [Checkout fulfillment](#checkout-fulfillment).
 
-Administrators are the identities in `stripe_admin_identity`. `install` seeds
-the publishing identity; `stripe.add_admin_identity` adds more. Host procedures
-that need an administrator check read the same table through
+Administrators are the identities in `stripe_admin_identity`. `install` makes
+the publishing identity the first one; `stripe.add_admin_identity` adds more.
+Host procedures that need an administrator check read the same table through
 `tx.as.stripe.db.stripeAdminIdentity` inside `ctx.withTx`. The
 [Premium Store example](https://github.com/clockworklabs/SpacetimeDB/tree/master/modules/spacetime-stripe-ts/example) shows a complete host module.
 
@@ -131,8 +131,8 @@ spacetime call --server http://127.0.0.1:3000 stripe-ts get_stripe_config_status
 | `stripe_refund`           | `stripe_refund_id`           | PaymentIntent                     |
 
 - `stripe_webhook_event`: idempotency log holding each event's payload (not its
-  signature header). The scheduled `prune_webhook_events` reducer deletes events
-  received more than 30 days ago, 500 per hourly run. `get_webhook_event_count`
+  signature header). The hourly `prune_webhook_events` reducer deletes events
+  received more than 30 days ago, in batches of 500. `get_webhook_event_count`
   exposes the size.
 - `stripe_webhook_prune_tick`: schedule for `prune_webhook_events`, created by
   `install`
@@ -182,7 +182,8 @@ outside `withTx`.
 **Billing** (admin)
 
 - `get_or_create_customer({ userId, email, name })`
-- `validate_stripe_price({ priceId })`: confirms a price exists and is active
+- `validate_stripe_price({ priceId })`: confirms a price exists. Check `active`
+  too, because an archived price is also `valid`
 - `get_remote_checkout_session({ sessionId })`: fetch session state from Stripe
 - `create_customer_portal_session({ customerId, returnUrl })`
 - `cancel_subscription({ stripeSubscriptionId, cancelAtPeriodEnd })`

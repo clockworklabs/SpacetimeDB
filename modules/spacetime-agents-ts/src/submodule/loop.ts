@@ -44,15 +44,16 @@ export interface LoopMessage {
   isError: boolean;
   promptTokens: number | undefined;
   completionTokens: number | undefined;
-  attachments: LoopAttachment[];
 }
 
-// Only user messages carry attachments; the loop never appends them.
-export type AppendMessageRow = Omit<LoopMessage, 'id' | 'attachments'>;
+export type AppendMessageRow = Omit<LoopMessage, 'id'>;
 
 export interface LoopTx {
   listMessages(threadId: bigint): LoopMessage[];
+  /** Images of a user message. */
+  attachments(messageId: bigint): LoopAttachment[];
   appendMessage(row: AppendMessageRow): void;
+  recordUsage(usage: { promptTokens: number; completionTokens: number }): void;
   bumpThread(threadId: bigint): void;
   invokeTool(
     name: string,
@@ -85,11 +86,14 @@ function chatErrorContent(error: ChatError): string {
     : `${errors.providerError}:${error.kind}`;
 }
 
-function userContent(row: LoopMessage): string | ContentBlock[] {
-  if (row.attachments.length === 0) return row.content;
+function userContent(
+  row: LoopMessage,
+  attachments: LoopAttachment[]
+): string | ContentBlock[] {
+  if (attachments.length === 0) return row.content;
   const blocks: ContentBlock[] = [];
   if (row.content) blocks.push({ type: 'text', text: row.content });
-  for (const attachment of row.attachments) {
+  for (const attachment of attachments) {
     blocks.push({
       type: 'image',
       mimeType: attachment.mimeType,
@@ -106,17 +110,23 @@ export function buildLlmMessages(
   maxHistoryMessages: number
 ): ChatMessage[] {
   const all = tx.listMessages(threadId);
-  const window =
-    maxHistoryMessages > 0 && all.length > maxHistoryMessages
-      ? all.slice(all.length - maxHistoryMessages)
-      : all;
+  const start =
+    maxHistoryMessages > 0 ? Math.max(0, all.length - maxHistoryMessages) : 0;
+  // A long tool run must not push the user's question out of the window.
+  const lastUser = all.findLastIndex(row => row.role === 'user');
+  const window = all.slice(lastUser < 0 ? start : Math.min(start, lastUser));
   const messages: ChatMessage[] = [];
   const knownToolCallIds = new Set<string>();
 
   for (const row of window) {
     if (row.role === 'user') {
-      messages.push({ role: 'user', content: userContent(row) });
+      messages.push({
+        role: 'user',
+        content: userContent(row, tx.attachments(row.id)),
+      });
     } else if (row.role === 'assistant') {
+      // An error row holds an error code, which the model never said.
+      if (row.isError) continue;
       let toolCalls: ToolCall[] | undefined;
       if (row.toolCallsJson != null) {
         try {
@@ -196,9 +206,9 @@ function runOneTurn(options: RunAgentLoopOptions): boolean {
     return false;
   }
 
-  const { text, toolCalls, finishReason, usage } = result.response;
+  const { text, toolCalls, usage } = result.response;
   const hasToolCalls = toolCalls.length > 0;
-  withTx(tx => {
+  const saveTurn = (tx: LoopTx) => {
     tx.appendMessage({
       threadId,
       role: 'assistant',
@@ -229,8 +239,15 @@ function runOneTurn(options: RunAgentLoopOptions): boolean {
       }
     }
     tx.bumpThread(threadId);
-  });
-  return hasToolCalls && finishReason === 'tool_calls';
+  };
+  try {
+    withTx(saveTurn);
+  } catch (err) {
+    // The rollback also undid the usage of a model call that was made.
+    withTx(tx => tx.recordUsage(usage));
+    throw err;
+  }
+  return hasToolCalls;
 }
 
 export function runAgentLoop(options: RunAgentLoopOptions): void {

@@ -55,6 +55,10 @@ for (const key of ['invalid', 'missing', 'toString']) {
   assert.equal(featureFlagValue(flagBody, key), undefined);
 }
 assert.equal(featureFlagValue('not json', 'enabled'), undefined);
+assert.equal(
+  featureFlagValue('{"flags":{"x":{"enabled":false,"failed":true}}}', 'x'),
+  undefined
+);
 
 assert.deepEqual(
   posthogFetch(

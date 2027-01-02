@@ -220,6 +220,10 @@ async function loadServerConfig(): Promise<ServerConfig> {
 
 const TOKEN_KEY = 'context-cafe.stdb-token';
 
+function isStaleTokenError(err: unknown): boolean {
+  return err instanceof Error && 'status' in err && err.status === 401;
+}
+
 function connect(config: ServerConfig): Promise<DbConnection> {
   const attempt = (token: string | null): Promise<DbConnection> =>
     new Promise((resolve, reject) => {
@@ -251,9 +255,9 @@ function connect(config: ServerConfig): Promise<DbConnection> {
     /* ignore */
   }
   if (!saved) return attempt(null);
-  // A token rejected after a --delete-data republish
-  // is rejected with a 401. Drop it and reconnect with a fresh identity.
+  // The server rejects a token from before a --delete-data republish.
   return attempt(saved).catch(err => {
+    if (!isStaleTokenError(err)) throw err;
     console.warn(
       'Stored identity token rejected. Clearing it and reconnecting.',
       err

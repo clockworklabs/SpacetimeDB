@@ -5,7 +5,8 @@ export function pickSummarizationCandidates(
   maxHistoryMessages: number,
   summarizedThroughId: bigint | null
 ): { newDropped: LoopMessage[]; lastNewId: bigint } | null {
-  if (messages.length <= maxHistoryMessages) return null;
+  if (maxHistoryMessages <= 0 || messages.length <= maxHistoryMessages)
+    return null;
   const dropped = messages.slice(0, messages.length - maxHistoryMessages);
   const newDropped =
     summarizedThroughId == null
@@ -21,6 +22,7 @@ export function formatMessagesForSummarizer(messages: LoopMessage[]): string {
     if (message.role === 'user') {
       lines.push(`User: ${message.content}`);
     } else if (message.role === 'assistant') {
+      if (message.isError) continue;
       if (message.toolCallsJson != null) {
         try {
           const calls = JSON.parse(message.toolCallsJson) as Array<{

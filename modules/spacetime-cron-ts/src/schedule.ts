@@ -135,6 +135,14 @@ export function normalizeSchedule(
     throw new CronInputError(`${errors.invalidTimezone}:${timezone}`);
   }
 
+  // cron-parser fills in missing fields, so a dropped field changes the schedule.
+  const fieldCount = expression.split(/\s+/).length;
+  if (!expression.startsWith('@') && fieldCount !== 5 && fieldCount !== 6) {
+    throw new CronInputError(
+      `${errors.invalidExpression}:expected 5 or 6 fields, got ${fieldCount}`
+    );
+  }
+
   let firstAt: bigint | undefined;
   try {
     firstAt = nextFireAfter(
@@ -167,6 +175,19 @@ export function nextOccurrence(
     afterMicros,
     schedule.value.timezone
   );
+}
+
+/** The occurrence after a fire that was due at `targetMicros`. */
+export function nextAfterFire(
+  schedule: CronSchedule,
+  targetMicros: bigint,
+  nowMicros: bigint
+): bigint | undefined {
+  // Counting from a late start would repeat a local time when clocks go back.
+  const next = nextOccurrence(schedule, targetMicros);
+  return next === undefined || next > nowMicros
+    ? next
+    : nextOccurrence(schedule, nowMicros);
 }
 
 export function boundedScheduleTime(

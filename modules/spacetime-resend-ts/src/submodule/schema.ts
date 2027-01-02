@@ -287,6 +287,14 @@ export const vEmailEvent = v.variant('type', [
   }),
   v.object({
     ...vBaseEvent,
+    type: v.literal('email.suppressed'),
+    data: v.object({
+      ...vBaseEmailEventData,
+      suppressed: v.object({ message: v.string(), type: v.string() }),
+    }),
+  }),
+  v.object({
+    ...vBaseEvent,
     type: v.literal('email.opened'),
     data: v.object(vBaseEmailEventData),
   }),

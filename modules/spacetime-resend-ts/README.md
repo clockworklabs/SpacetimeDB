@@ -113,8 +113,8 @@ Host modules should expose caller- or tenant-scoped views over `userId` or
   request to a relative `api.resend.com` path; accepted methods are `GET`, `POST`,
   `PATCH`, and `DELETE`
 
-Email sends accept up to 100 combined `to`, `cc`, and `bcc` recipients. Address
-fields are capped at 320 characters, subjects at 998 characters, HTML and text
+Email sends accept up to 100 combined `to`, `cc`, and `bcc` recipients, and
+Resend allows at most 50 in `to`. Address fields are capped at 320 characters, subjects at 998 characters, HTML and text
 at 200,000 characters each, and tag or header JSON at 16 KiB. Control characters
 in address, subject, and schedule fields are rejected before provider HTTP.
 
@@ -186,7 +186,8 @@ Package entrypoints:
 email.sent              email.delivered
 email.delivery_delayed  email.bounced
 email.complained        email.failed
-email.opened            email.clicked
+email.suppressed        email.opened
+email.clicked
 ```
 
 Other signed event types, such as `email.received`, `contact.*`, and `domain.*`,
@@ -203,7 +204,7 @@ The `ingest_resend_webhook` reducer and the `makeResendWebhookHandler()` route v
 `userId` / `orgId` are extracted from Resend `tags` and indexed for per-user / per-org listing.
 
 - `send_email` takes `tagsJson` as a JSON string in the array form Resend's send API expects: `[{"name":"userId","value":"u_123"}]`.
-- Resend webhook payloads carry tags in object form: `{"userId": "u_123", "orgId": "o_456"}`.
+- Resend webhook payloads carry tags in object form. `resend_email.tagsJson` stores them in the array form.
 
 ## Integration testing
 

@@ -35,11 +35,9 @@ type ResendTags = EmailEvent['data']['tags'];
 
 function tagsToJson(tags: ResendTags): string | undefined {
   if (!tags) return undefined;
-  try {
-    return JSON.stringify(tags);
-  } catch {
-    return undefined;
-  }
+  return JSON.stringify(
+    Object.entries(tags).map(([name, value]) => ({ name, value }))
+  );
 }
 
 function extractTagFields(tags: ResendTags): {
@@ -152,6 +150,14 @@ function makeEmailUpsertArgs(
         failureReason: event.data.failed.reason,
         lastError: event.data.failed.reason,
       };
+    case 'email.suppressed':
+      return {
+        ...base,
+        status: EmailStatus.Failed,
+        failedAt: now,
+        failureReason: event.data.suppressed.message,
+        lastError: event.data.suppressed.message,
+      };
     case 'email.complained':
       return { ...base, complained: true, complainedAt: now };
     case 'email.opened':
@@ -169,6 +175,8 @@ function detailJsonForEvent(event: EmailEvent): string | undefined {
       return JSON.stringify(event.data.bounce);
     case 'email.failed':
       return JSON.stringify(event.data.failed);
+    case 'email.suppressed':
+      return JSON.stringify(event.data.suppressed);
     case 'email.clicked':
       return JSON.stringify(event.data.click);
     case 'email.sent':
@@ -221,8 +229,12 @@ function applyResendEvent(
     };
   }
   const eventTime = new Timestamp(BigInt(eventMillis) * 1000n);
+  const upsert = makeEmailUpsertArgs(event, eventTime);
+  const existing = ctx.db.resendEmail.resendId.find(upsert.resendId);
   upsertEmail(ctx, now, {
-    ...makeEmailUpsertArgs(event, eventTime),
+    ...upsert,
+    // An event lists only the recipients it is about.
+    toAddressesJson: existing?.toAddressesJson ?? upsert.toAddressesJson,
     statusUpdatedAt: eventTime,
   });
   recordDeliveryEvent(ctx, now, {

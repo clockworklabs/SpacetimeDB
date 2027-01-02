@@ -11,7 +11,7 @@ type InstallCtx = ReducerCtx<Schema>;
 export function install(ctx: InstallCtx) {
   rateLimit.install(ctx.as.rateLimit);
 
-  if (ctx.db.authAdminIdentity.identity.find(ctx.sender) == null) {
+  if (ctx.db.authAdminIdentity.count() === 0n) {
     ctx.db.authAdminIdentity.insert({
       identity: ctx.sender,
       addedAt: ctx.timestamp,

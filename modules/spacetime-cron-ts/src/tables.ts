@@ -152,7 +152,10 @@ export interface CronDb {
     delete(row: RunRow): boolean;
   };
   readonly cronReconcileTick?: {
-    readonly key: { find(key: string): ReconcileTickRow | null };
+    readonly key: {
+      find(key: string): ReconcileTickRow | null;
+      delete(key: string): boolean;
+    };
     insert(row: ReconcileTickRow): ReconcileTickRow;
   };
   /** Per-job fire tables, keyed by `<jobName>Fire`. */

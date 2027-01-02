@@ -1,6 +1,6 @@
 import type { ReducerExport } from 'spacetimedb/server';
 import * as v from 'valibot';
-import { Timestamp } from 'spacetimedb';
+import { ScheduleAt, Timestamp } from 'spacetimedb';
 import {
   Range,
   SenderError,
@@ -165,6 +165,8 @@ export function coerceMetadataFromJson(metadataJson: string | undefined) {
   };
 }
 
+// Stripe's customer portal can set `cancel_at` to the period end and leave
+// `cancel_at_period_end` false.
 export function deriveCancelAtPeriodEnd(
   cancelAtUnix: bigint | undefined,
   currentPeriodEndUnix: bigint
@@ -211,8 +213,9 @@ export function upsertCustomerRow(
   args: {
     stripeCustomerId: string;
     deleted?: boolean;
-    email: string | undefined;
-    name: string | undefined;
+    /** `null` clears the stored value. `undefined` keeps it. */
+    email: string | null | undefined;
+    name: string | null | undefined;
     metadataJson: string | undefined;
     userId: string | undefined;
     eventCreatedUnix?: bigint;
@@ -223,8 +226,9 @@ export function upsertCustomerRow(
   );
   const row = {
     stripeCustomerId: args.stripeCustomerId,
-    email: args.email ?? existing?.email,
-    name: args.name ?? existing?.name,
+    email:
+      args.email === undefined ? existing?.email : (args.email ?? undefined),
+    name: args.name === undefined ? existing?.name : (args.name ?? undefined),
     metadataJson: args.metadataJson ?? existing?.metadataJson,
     userId: args.userId ?? existing?.userId,
     eventCreatedUnix: args.eventCreatedUnix ?? existing?.eventCreatedUnix ?? 0n,
@@ -278,11 +282,49 @@ export function upsertSubscriptionRow(
     updatedAt: now,
   };
 
-  if (!existing) {
-    ctx.db.stripeSubscription.insert(row);
-    return;
+  if (existing) ctx.db.stripeSubscription.stripeSubscriptionId.update(row);
+  else ctx.db.stripeSubscription.insert(row);
+  // Invoice events can arrive before the subscription that names their owner.
+  if (row.orgId === existing?.orgId && row.userId === existing?.userId) return;
+  for (const invoice of [
+    ...ctx.db.stripeInvoice.bySubscription.filter(row.stripeSubscriptionId),
+  ]) {
+    const filled = {
+      ...invoice,
+      orgId: invoice.orgId ?? row.orgId,
+      userId: invoice.userId ?? row.userId,
+    };
+    ctx.db.stripeInvoice.stripeInvoiceId.update(filled);
+    fillPaymentsFromInvoice(ctx, filled);
   }
-  ctx.db.stripeSubscription.stripeSubscriptionId.update(row);
+}
+
+// A payment event can arrive before its invoice; fill what it could not resolve.
+function fillPaymentsFromInvoice(
+  ctx: WriteCtx,
+  invoice: {
+    stripeInvoiceId: string;
+    stripeCustomerId: string;
+    orgId: string | undefined;
+    userId: string | undefined;
+  }
+): void {
+  for (const payment of [
+    ...ctx.db.stripePayment.byInvoice.filter(invoice.stripeInvoiceId),
+  ]) {
+    const filled = {
+      ...payment,
+      stripeCustomerId: payment.stripeCustomerId ?? invoice.stripeCustomerId,
+      orgId: payment.orgId ?? invoice.orgId,
+      userId: payment.userId ?? invoice.userId,
+    };
+    if (
+      filled.stripeCustomerId !== payment.stripeCustomerId ||
+      filled.orgId !== payment.orgId ||
+      filled.userId !== payment.userId
+    )
+      ctx.db.stripePayment.stripePaymentIntentId.update(filled);
+  }
 }
 
 export function upsertCheckoutSession(
@@ -554,21 +596,12 @@ function syncInvoiceEvent(
     existing?.orgId ?? subscription?.orgId ?? subscriptionMetadata?.orgId;
   const userId =
     existing?.userId ?? subscription?.userId ?? subscriptionMetadata?.userId;
-  // A payment event can arrive before its invoice; fill what it could not resolve.
-  for (const payment of [...ctx.db.stripePayment.byInvoice.filter(obj.id)]) {
-    const filled = {
-      ...payment,
-      stripeCustomerId: payment.stripeCustomerId ?? customerId,
-      orgId: payment.orgId ?? orgId,
-      userId: payment.userId ?? userId,
-    };
-    if (
-      filled.stripeCustomerId !== payment.stripeCustomerId ||
-      filled.orgId !== payment.orgId ||
-      filled.userId !== payment.userId
-    )
-      ctx.db.stripePayment.stripePaymentIntentId.update(filled);
-  }
+  fillPaymentsFromInvoice(ctx, {
+    stripeInvoiceId: obj.id,
+    stripeCustomerId: customerId,
+    orgId,
+    userId,
+  });
   upsertInvoice(ctx, ctx.timestamp, {
     stripeInvoiceId: obj.id,
     stripeCustomerId: customerId,
@@ -598,8 +631,8 @@ function dispatchEvent(
       const meta = metadataInfoFromRecord(obj.metadata);
       upsertCustomerRow(ctx, ctx.timestamp, {
         stripeCustomerId: obj.id,
-        email: obj.email ?? undefined,
-        name: obj.name ?? undefined,
+        email: obj.email,
+        name: obj.name,
         metadataJson: meta.metadataJson,
         userId: meta.userId,
         eventCreatedUnix,
@@ -628,8 +661,8 @@ function dispatchEvent(
         return WebhookEventStatus.Ignored;
       upsertCustomerRow(ctx, ctx.timestamp, {
         stripeCustomerId: obj.id,
-        email: obj.email ?? undefined,
-        name: obj.name ?? undefined,
+        email: obj.email,
+        name: obj.name,
         metadataJson: meta.metadataJson,
         userId: meta.userId,
         eventCreatedUnix,
@@ -678,7 +711,7 @@ function dispatchEvent(
         0n;
       const cancelAtUnix = toBigIntOrUndefined(obj.cancel_at);
       const cancelAtPeriodEnd =
-        obj.cancel_at_period_end ??
+        obj.cancel_at_period_end ||
         deriveCancelAtPeriodEnd(cancelAtUnix, currentPeriodEnd);
       const meta = metadataInfoFromRecord(obj.metadata);
       upsertSubscriptionRow(ctx, ctx.timestamp, {
@@ -803,9 +836,12 @@ function dispatchEvent(
           ? null
           : extractExpandableIdOrNull(obj.customer);
       const meta = metadataInfoFromRecord(obj.metadata);
+      const invoice = invoiceId
+        ? ctx.db.stripeInvoice.stripeInvoiceId.find(invoiceId)
+        : undefined;
       upsertPayment(ctx, ctx.timestamp, {
         stripePaymentIntentId: obj.id,
-        stripeCustomerId: customerId ?? undefined,
+        stripeCustomerId: customerId ?? invoice?.stripeCustomerId,
         stripeInvoiceId: invoiceId,
         amount: toBigIntOrZero(obj.amount),
         currency: obj.currency ?? 'unknown',
@@ -816,8 +852,8 @@ function dispatchEvent(
             : 'requires_payment_method'),
         createdUnix: toBigIntOrZero(obj.created),
         metadataJson: meta.metadataJson,
-        orgId: meta.orgId,
-        userId: meta.userId,
+        orgId: meta.orgId ?? invoice?.orgId,
+        userId: meta.userId ?? invoice?.userId,
       });
       return WebhookEventStatus.Processed;
     }
@@ -1083,7 +1119,7 @@ export function syncSubscriptionObject(
     0n;
   const cancelAtUnix = maybeBigIntFromUnknown(stripeSubscription.cancel_at);
   const cancelAtPeriodEnd =
-    maybeBoolean(stripeSubscription.cancel_at_period_end) ??
+    maybeBoolean(stripeSubscription.cancel_at_period_end) ||
     deriveCancelAtPeriodEnd(cancelAtUnix, currentPeriodEnd);
   const meta = metadataInfo(stripeSubscription.metadata);
 
@@ -1202,5 +1238,13 @@ export const pruneWebhookEvents: ReducerExport<
       WEBHOOK_PRUNE_BATCH
     );
     for (const row of expired) ctx.db.stripeWebhookEvent.delete(row);
+    if (expired.length === WEBHOOK_PRUNE_BATCH) {
+      ctx.db.stripeWebhookPruneTick.insert({
+        scheduledId: 0n,
+        scheduledAt: ScheduleAt.time(
+          ctx.timestamp.microsSinceUnixEpoch + 1_000_000n
+        ),
+      });
+    }
   }
 );

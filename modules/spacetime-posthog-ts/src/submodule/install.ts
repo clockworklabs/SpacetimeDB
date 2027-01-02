@@ -5,7 +5,7 @@ const FLUSH_INTERVAL_MICROS = 5n * 1_000_000n;
 
 /** Call from the host's init reducer to seed its publishing identity and start scheduled delivery. */
 export function install(ctx: ReducerModuleCtx) {
-  if (ctx.db.posthogAdminIdentity.identity.find(ctx.sender) == null) {
+  if (ctx.db.posthogAdminIdentity.count() === 0n) {
     ctx.db.posthogAdminIdentity.insert({
       identity: ctx.sender,
       addedAt: ctx.timestamp,

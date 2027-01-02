@@ -5,6 +5,7 @@ import type { AuthHandlerCtx } from '../context.js';
 import type { AuthHttpOptions } from '../client.js';
 import {
   clearCookie,
+  errorRedirect,
   HttpError,
   makeCookie,
   parseCookies,
@@ -162,9 +163,10 @@ export function oauthCallback(provider: OAuthProviderSpec): Handler {
     const q = parseQueryString(req.uri);
     const code = q['code'];
     const state = q['state'];
-    if (!code || !state) throw new HttpError('missing_code_or_state', 400);
+    if (!state || (!code && !q['error']))
+      throw new HttpError('missing_code_or_state', 400);
     if (
-      code.length > MAX_OAUTH_CODE_LENGTH ||
+      (code?.length ?? 0) > MAX_OAUTH_CODE_LENGTH ||
       state.length > MAX_OAUTH_STATE_LENGTH
     ) {
       throw new HttpError('invalid_code_or_state', 400);
@@ -193,155 +195,181 @@ export function oauthCallback(provider: OAuthProviderSpec): Handler {
       };
     });
 
-    const formParams: Record<string, string> = {
-      grant_type: 'authorization_code',
-      code,
-      client_id: provider.getClientId(cfg),
-      client_secret: provider.getClientSecret(cfg),
-      redirect_uri: callbackUrl(cfg, provider),
-    };
-    if (codeVerifier) formParams['code_verifier'] = codeVerifier;
+    const clearedState = clearCookie(
+      stateCookieName(cfg),
+      shouldUseSecureCookies(options.secureCookies)
+    );
+    try {
+      if (!code)
+        throw new HttpError(
+          q['error'] === 'access_denied' ? 'access_denied' : 'provider_error',
+          400
+        );
+      const session = completeSignIn(
+        provider,
+        cfg,
+        code,
+        codeVerifier,
+        ctx,
+        req,
+        options
+      );
+      return redirectResponse(redirectTo, [session.cookie, clearedState]);
+    } catch (e) {
+      if (e instanceof HttpError)
+        return errorRedirect(redirectTo, e.code, [clearedState]);
+      throw e;
+    }
+  };
+}
 
-    const tokRes = ctx.http.fetch(provider.tokenUrl, {
-      method: 'POST',
+function completeSignIn(
+  provider: OAuthProviderSpec,
+  cfg: AuthConfig,
+  code: string,
+  codeVerifier: string,
+  ctx: AuthHandlerCtx,
+  req: Request,
+  options: AuthHttpOptions
+): ReturnType<typeof issueSession> {
+  const formParams: Record<string, string> = {
+    grant_type: 'authorization_code',
+    code,
+    client_id: provider.getClientId(cfg),
+    client_secret: provider.getClientSecret(cfg),
+    redirect_uri: callbackUrl(cfg, provider),
+  };
+  if (codeVerifier) formParams['code_verifier'] = codeVerifier;
+
+  const tokRes = ctx.http.fetch(provider.tokenUrl, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+    },
+    body: formEncode(formParams),
+  });
+  if (!tokRes.ok) throw new HttpError('token_exchange_failed', 502);
+  const tokens = tokRes.json() as unknown;
+  const tokenRecord =
+    typeof tokens === 'object' && tokens !== null
+      ? (tokens as Record<string, unknown>)
+      : {};
+  const accessToken =
+    typeof tokenRecord.access_token === 'string'
+      ? tokenRecord.access_token
+      : undefined;
+  const refreshToken =
+    typeof tokenRecord.refresh_token === 'string'
+      ? tokenRecord.refresh_token
+      : undefined;
+  const idToken =
+    typeof tokenRecord.id_token === 'string' ? tokenRecord.id_token : undefined;
+  const expiresIn =
+    typeof tokenRecord.expires_in === 'number' &&
+    Number.isSafeInteger(tokenRecord.expires_in) &&
+    tokenRecord.expires_in > 0
+      ? tokenRecord.expires_in
+      : undefined;
+  if (!accessToken && !idToken)
+    throw new HttpError('no_token_in_response', 502);
+
+  let profile: OAuthProfile;
+  if (provider.resolveProfile && accessToken) {
+    const resolved = provider.resolveProfile(ctx, accessToken);
+    if (isProfileError(resolved)) throw new HttpError(resolved.error, 502);
+    profile = resolved;
+  } else if (provider.userInfoUrl && accessToken) {
+    const uRes = ctx.http.fetch(provider.userInfoUrl, {
+      method: 'GET',
       headers: {
-        'content-type': 'application/x-www-form-urlencoded',
+        authorization: `Bearer ${accessToken}`,
         accept: 'application/json',
+        'user-agent': 'spacetimedb-auth-submodule',
+        ...(provider.userInfoHeaders ?? {}),
       },
-      body: formEncode(formParams),
     });
-    if (!tokRes.ok) throw new HttpError('token_exchange_failed', 502);
-    const tokens = tokRes.json() as unknown;
-    const tokenRecord =
-      typeof tokens === 'object' && tokens !== null
-        ? (tokens as Record<string, unknown>)
-        : {};
-    const accessToken =
-      typeof tokenRecord.access_token === 'string'
-        ? tokenRecord.access_token
-        : undefined;
-    const refreshToken =
-      typeof tokenRecord.refresh_token === 'string'
-        ? tokenRecord.refresh_token
-        : undefined;
-    const idToken =
-      typeof tokenRecord.id_token === 'string'
-        ? tokenRecord.id_token
-        : undefined;
-    const expiresIn =
-      typeof tokenRecord.expires_in === 'number' &&
-      Number.isSafeInteger(tokenRecord.expires_in) &&
-      tokenRecord.expires_in > 0
-        ? tokenRecord.expires_in
-        : undefined;
-    if (!accessToken && !idToken)
-      throw new HttpError('no_token_in_response', 502);
+    if (!uRes.ok) throw new HttpError(`userinfo_failed:${uRes.status}`, 502);
+    profile = provider.parseProfile(uRes.json());
+  } else if (provider.oidc && idToken) {
+    throw new HttpError('id_token_verification_unsupported', 502);
+  } else {
+    throw new HttpError('cannot_resolve_profile', 502);
+  }
 
-    let profile: OAuthProfile;
-    if (provider.resolveProfile && accessToken) {
-      const resolved = provider.resolveProfile(ctx, accessToken);
-      if (isProfileError(resolved)) throw new HttpError(resolved.error, 502);
-      profile = resolved;
-    } else if (provider.userInfoUrl && accessToken) {
-      const uRes = ctx.http.fetch(provider.userInfoUrl, {
-        method: 'GET',
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          accept: 'application/json',
-          'user-agent': 'spacetimedb-auth-submodule',
-          ...(provider.userInfoHeaders ?? {}),
-        },
-      });
-      if (!uRes.ok) throw new HttpError(`userinfo_failed:${uRes.status}`, 502);
-      profile = provider.parseProfile(uRes.json());
-    } else if (provider.oidc && idToken) {
-      throw new HttpError('id_token_verification_unsupported', 502);
-    } else {
-      throw new HttpError('cannot_resolve_profile', 502);
+  if (
+    !profile.email ||
+    !profile.sub ||
+    profile.email.length > MAX_PROFILE_EMAIL_LENGTH ||
+    profile.sub.length > MAX_PROFILE_SUB_LENGTH ||
+    (profile.name?.length ?? 0) > MAX_PROFILE_NAME_LENGTH ||
+    (profile.image?.length ?? 0) > MAX_PROFILE_IMAGE_LENGTH
+  )
+    throw new HttpError('incomplete_profile', 502);
+  const email = profile.email.toLowerCase();
+
+  return ctx.withTx(tx => {
+    const cfg = requireConfig(tx);
+    const accessTokenExpiresAt = expiresIn
+      ? new Timestamp(
+          tx.timestamp.microsSinceUnixEpoch + BigInt(expiresIn) * 1_000_000n
+        )
+      : undefined;
+
+    let existing: AuthAccount | undefined;
+    for (const a of tx.db.authAccount.providerAccountId.filter(profile.sub)) {
+      if (a.providerId === provider.id) {
+        existing = a;
+        break;
+      }
     }
 
-    if (
-      !profile.email ||
-      !profile.sub ||
-      profile.email.length > MAX_PROFILE_EMAIL_LENGTH ||
-      profile.sub.length > MAX_PROFILE_SUB_LENGTH ||
-      (profile.name?.length ?? 0) > MAX_PROFILE_NAME_LENGTH ||
-      (profile.image?.length ?? 0) > MAX_PROFILE_IMAGE_LENGTH
-    )
-      throw new HttpError('incomplete_profile', 502);
-    const email = profile.email.toLowerCase();
-
-    const session = ctx.withTx(tx => {
-      const cfg = requireConfig(tx);
-      const accessTokenExpiresAt = expiresIn
-        ? new Timestamp(
-            tx.timestamp.microsSinceUnixEpoch + BigInt(expiresIn) * 1_000_000n
-          )
-        : undefined;
-
-      let existing: AuthAccount | undefined;
-      for (const a of tx.db.authAccount.providerAccountId.filter(profile.sub)) {
-        if (a.providerId === provider.id) {
-          existing = a;
-          break;
-        }
-      }
-
-      let userId: string;
-      if (existing) {
-        userId = existing.userId;
-        tx.db.authAccount.accountId.update({
-          ...existing,
-          accessToken: accessToken ?? existing.accessToken,
-          refreshToken: refreshToken ?? existing.refreshToken,
-          accessTokenExpiresAt:
-            accessTokenExpiresAt ?? existing.accessTokenExpiresAt,
-          updatedAt: tx.timestamp,
-        });
+    let userId: string;
+    if (existing) {
+      userId = existing.userId;
+      tx.db.authAccount.accountId.update({
+        ...existing,
+        accessToken: accessToken ?? existing.accessToken,
+        refreshToken: refreshToken ?? existing.refreshToken,
+        accessTokenExpiresAt:
+          accessTokenExpiresAt ?? existing.accessTokenExpiresAt,
+        updatedAt: tx.timestamp,
+      });
+    } else {
+      const byEmail = tx.db.authUser.email.find(email);
+      if (byEmail) {
+        // Link only when both sides proved control of the address. An
+        // unverified local account may belong to someone who registered the
+        // address without owning it.
+        if (!profile.emailVerified || !byEmail.emailVerified)
+          throw new HttpError('account_link_required', 409);
+        userId = byEmail.userId;
       } else {
-        const byEmail = tx.db.authUser.email.find(email);
-        if (byEmail) {
-          // Link only when both sides proved control of the address. An
-          // unverified local account may belong to someone who registered the
-          // address without owning it.
-          if (!profile.emailVerified || !byEmail.emailVerified)
-            throw new HttpError('account_link_required', 409);
-          userId = byEmail.userId;
-        } else {
-          userId = newId(tx);
-          tx.db.authUser.insert({
-            userId,
-            email,
-            emailVerified: profile.emailVerified ?? false,
-            name: profile.name,
-            image: profile.image,
-            createdAt: tx.timestamp,
-            updatedAt: tx.timestamp,
-          });
-        }
-        tx.db.authAccount.insert({
-          accountId: newId(tx),
+        userId = newId(tx);
+        tx.db.authUser.insert({
           userId,
-          providerId: provider.id,
-          providerAccountId: profile.sub,
-          passwordHash: undefined,
-          accessToken,
-          refreshToken,
-          accessTokenExpiresAt,
+          email,
+          emailVerified: profile.emailVerified ?? false,
+          name: profile.name,
+          image: profile.image,
           createdAt: tx.timestamp,
           updatedAt: tx.timestamp,
         });
       }
+      tx.db.authAccount.insert({
+        accountId: newId(tx),
+        userId,
+        providerId: provider.id,
+        providerAccountId: profile.sub,
+        passwordHash: undefined,
+        accessToken,
+        refreshToken,
+        accessTokenExpiresAt,
+        createdAt: tx.timestamp,
+        updatedAt: tx.timestamp,
+      });
+    }
 
-      return issueSession(tx, cfg, userId, req, options);
-    });
-
-    return redirectResponse(redirectTo, [
-      session.cookie,
-      clearCookie(
-        stateCookieName(cfg),
-        shouldUseSecureCookies(options.secureCookies)
-      ),
-    ]);
-  };
+    return issueSession(tx, cfg, userId, req, options);
+  });
 }

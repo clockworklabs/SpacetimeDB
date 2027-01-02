@@ -90,6 +90,7 @@ const ctx: RetryCtx = {
           [...tasks.values()].filter(row => row.name === name).values(),
       },
       iter: () => tasks.values(),
+      scheduledId: { delete: (id: bigint) => tasks.delete(id) },
       insert(row: Task) {
         const inserted = { ...row, scheduledId: ++nextTaskId };
         tasks.set(inserted.scheduledId, inserted);
@@ -128,6 +129,11 @@ assert.equal(
   admins.get(admin.toHexString())?.addedAt.microsSinceUnixEpoch,
   now
 );
+
+sender = stranger;
+retry.install(ctx);
+assert.equal(admins.size, 1);
+sender = admin;
 
 // Submission validates input and requires an admin.
 const submit = retry.reducers.submitRetryTask.handler;
@@ -190,24 +196,26 @@ const [second] = tasks.values();
 assert.equal(second.attempt, 1);
 assert.deepEqual(second.scheduledAt, ScheduleAt.time(now + 2_000_000n));
 fire(second);
-const third = [...tasks.values()][1];
+// An attempt removes its own row, so a restarted host cannot run it again.
+assert.equal(tasks.has(second.scheduledId), false);
+const [third] = tasks.values();
 assert.equal(third.attempt, 2);
 assert.deepEqual(third.scheduledAt, ScheduleAt.time(now + 4_000_000n));
 fire(third);
 assert.equal(history.get(3n)?.status.tag, 'GaveUp');
-assert.equal(tasks.size, 2);
+assert.equal(tasks.size, 0);
 
 fire({ ...task, args: { tag: 'fails' } });
 assert.equal(history.get(4n)?.error, 'unavailable');
 fire({ ...task, args: { tag: 'toString' } });
 assert.equal(history.get(5n)?.error, 'retry.unknown_handler:toString');
-assert.equal(tasks.size, 4);
+assert.equal(tasks.size, 2);
 
 // A SenderError gives up on the first attempt without scheduling another.
 fire({ ...task, args: { tag: 'rejects' } });
 assert.equal(history.get(6n)?.status.tag, 'GaveUp');
 assert.equal(history.get(6n)?.error, 'order.not_found');
-assert.equal(tasks.size, 4);
+assert.equal(tasks.size, 2);
 
 // The newest pending tasks come first.
 assert.deepEqual(
@@ -220,7 +228,7 @@ for (let i = 0; i < 1000; i++) {
   now += 1n;
   fire({ ...task, args: { tag: 'succeeds' } });
 }
-assert.equal(tasks.size, 4);
+assert.equal(tasks.size, 2);
 assert.equal(history.size, 1000);
 assert.equal(history.has(6n), false);
 assert.equal(history.has(7n), true);

@@ -22,6 +22,15 @@ const request = buildResendHttpRequest({
 assert.equal(request.url, 'https://api.resend.com/emails');
 assert.equal(request.method, 'POST');
 assert.equal(request.headers.Authorization, 'Bearer re_test_secret');
+assert.doesNotThrow(() =>
+  buildResendHttpRequest({
+    method: 'POST',
+    path: '/emails',
+    apiKey: 're_test_secret',
+    jsonBody: 'x'.repeat(300 * 1024),
+    idempotencyKey: undefined,
+  })
+);
 assert.throws(
   () =>
     buildResendHttpRequest({

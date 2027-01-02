@@ -21,6 +21,7 @@ import {
   normalizeMaxFailures,
   normalizeReconcileEverySeconds,
   normalizeSchedule,
+  nextAfterFire,
   nextOccurrence,
   ONE_SECOND_MICROS,
   truncateError,
@@ -320,10 +321,17 @@ function ensureReconcileTick(ctx: CronTx, core: Core): void {
       `${internalErrors.missingTable}:cron_reconcile_tick:spread cron.tables into schema()`
     );
   }
-  if (tick.key.find(RECONCILE_TICK_KEY)) return;
+  const interval = BigInt(everySeconds) * ONE_SECOND_MICROS;
+  const existing = tick.key.find(RECONCILE_TICK_KEY);
+  if (existing) {
+    const { scheduledAt } = existing;
+    if (scheduledAt.tag === 'Interval' && scheduledAt.value.micros === interval)
+      return;
+    tick.key.delete(RECONCILE_TICK_KEY);
+  }
   tick.insert({
     scheduledId: 0n,
-    scheduledAt: ScheduleAt.interval(BigInt(everySeconds) * ONE_SECOND_MICROS),
+    scheduledAt: ScheduleAt.interval(interval),
     key: RECONCILE_TICK_KEY,
   });
 }
@@ -429,10 +437,13 @@ function applyOutcome(
 
 function prepareFire(
   ctx: CronTx,
+  core: Core,
   job: JobMetadata,
   arg: FireRow,
   reserveSequence: boolean
 ): PreparedFire | undefined {
+  // `init` does not run again, so an option added later takes effect here.
+  if (core.reconcileRegistered) ensureReconcileTick(ctx, core);
   let row = ctx.db.cronJob.name.find(job.handle.jobName);
   if (!row || !row.enabled || row.generation !== arg.generation) return;
   if (row.args.tag !== job.handle.jobName) {
@@ -459,7 +470,7 @@ function prepareFire(
     }
 
     scheduledFor = arg.targetAt;
-    const nextAt = nextOccurrence(row.schedule, nowMicros);
+    const nextAt = nextAfterFire(row.schedule, targetMicros, nowMicros);
     if (nextAt === undefined) {
       row = disableJob(ctx, job, row, errors.noFutureOccurrence);
     } else {
@@ -544,7 +555,7 @@ function executeReducer(
     recoverFailure(ctx, core, job, arg);
     return;
   }
-  const prepared = prepareFire(ctx, job, arg, false);
+  const prepared = prepareFire(ctx, core, job, arg, false);
   if (!prepared) return;
 
   try {
@@ -579,7 +590,7 @@ function executeProcedure(
   if (arg.recovery) {
     throw new SenderError(internalErrors.invalidProcedureRecovery);
   }
-  const prepared = ctx.withTx(tx => prepareFire(tx, job, arg, true));
+  const prepared = ctx.withTx(tx => prepareFire(tx, core, job, arg, true));
   if (!prepared) return;
 
   let error: string | undefined;
@@ -809,6 +820,7 @@ export function client<const Config extends CronConfig>(
       { arg: tick.rowType },
       (ctx: CronTx) => {
         requireDatabaseCaller(ctx);
+        ensureReconcileTick(ctx, core);
         reconcileLostFires(ctx, core);
       }
     );

@@ -172,8 +172,12 @@ export function resetPassword(
         updatedAt: tx.timestamp,
       });
     }
-    // The reset link proved control of the mailbox.
+    // The reset link proved control of the mailbox. Sign-ins linked before that
+    // may belong to someone else.
     if (!user.emailVerified) {
+      for (const a of [...tx.db.authAccount.userId.filter(user.userId)]) {
+        if (a.providerId !== 'password') tx.db.authAccount.delete(a);
+      }
       tx.db.authUser.userId.update({
         ...user,
         emailVerified: true,

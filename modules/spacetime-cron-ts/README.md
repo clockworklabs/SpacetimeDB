@@ -178,7 +178,7 @@ Arguments are required when scheduling an argument-bearing job. Rescheduling
 replaces the schedule, arguments, generation, and pending fire atomically. A
 handler receives the argument value read at the start of its fire.
 
-Cron expressions accept five fields or six fields when seconds are included. Fixed intervals accept whole seconds from 1 through 31,536,000.
+Cron expressions accept five fields or six fields when seconds are included. Fixed intervals accept whole seconds from 1 through 31,536,000. An interval starts over when the module is published or the host restarts, so use a cron expression for long intervals such as a daily job.
 
 `cron.unschedule()` runs the same opportunistic repair before removing the
 target fire, incrementing its generation, and leaving job and history rows
@@ -308,7 +308,9 @@ incompatible payload change, a new job name provides a clean version boundary.
 - Sparse expressions use internal checkpoint triggers so valid occurrences beyond the host timer horizon remain scheduled.
 - Fixed intervals use SpacetimeDB native `ScheduleAt.interval` rows.
 
-A long-running procedure delays other scheduled work in the same module.
+A calendar procedure that runs past its next occurrence overlaps with the next
+run, so its handler must allow two runs at once. Interval jobs wait for the
+previous run to finish.
 
 ### Run history
 
